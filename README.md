@@ -17,7 +17,7 @@ AI papers arrive faster than teams can read them. This project explores a resear
 | Kathleen Higgins | @kathigg | RAG evaluation, benchmark queries, and retrieval improvements |
 | QiQi Li | @qiqi0211 | EDA, RAG evaluation, and prompt engineering |
 | Thien Nguyen | @Trungu | EDA and LangChain pipeline development |
-| Braa Oudeh | @gunsR2big | EDA and LangChain pipeline development and confidence scoring |
+| Braa Oudeh | @braa-oudeh | EDA and LangChain pipeline development and confidence scoring |
 
 ## Project overview
 
