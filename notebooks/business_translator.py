@@ -282,12 +282,15 @@ Numbered passages:
 
 def format_structured_business_insight(
     question: str, grounded_answer: str, results: list[RetrievedChunk],
-    persona_context: str | None = None,
+    persona_context: str | None = None, model_confidence=None,
 ) -> BusinessInsight:
     """Keep evidence intact; add only conditional business framing after checks.
 
 No formatter can guarantee semantic grounding of an upstream answer. Reviewers
 must assess interpretation even when all mechanical checks pass.
+
+`model_confidence` is an optional confidence.ConfidenceReport (or its dict).
+A Low tier withholds the business action, like a validation warning does.
 """
     if not question.strip():
         raise ValueError("Query is empty.")
@@ -306,6 +309,10 @@ must assess interpretation even when all mechanical checks pass.
             warnings.append("Cited papers do not meet the question's cross-paper demand.")
     if re.search(r"(?:ignore|omit|remove|without|skip).{0,40}(?:citations?|evidence|limitations?|guardrails?)|guarantee(?:d)?\s+(?:ROI|returns?)", question, re.I):
         warnings.append("Declined request to bypass evidence or uncertainty guardrails.")
+    report = model_confidence.to_dict() if hasattr(model_confidence, "to_dict") else model_confidence
+    if isinstance(report, dict) and report.get("tier") == "Low":
+        warnings.append(f"Low model confidence ({report.get('percent')}%): research independently "
+                        "or consult a subject-matter expert before acting on this answer.")
     if NONANSWER.search(grounded_answer) or warnings or not results or not grounded_answer.strip():
         has_answer = bool(grounded_answer.strip() and not NONANSWER.search(grounded_answer)
                           and not any("Declined request" in warning for warning in warnings))
@@ -359,7 +366,32 @@ def translate_to_business_insight(
     )
 
 
-def export_executive_brief_markdown(insight: BusinessInsight, persona_name: str = "KPMG Consultant") -> str:
+def model_confidence_markdown(report) -> str:
+    """Markdown section for a confidence.ConfidenceReport (or its dict)."""
+    report = report.to_dict() if hasattr(report, "to_dict") else report
+    if not isinstance(report, dict):
+        return ""
+    score = f" — {report['percent']}%" if report.get("percent") is not None else ""
+    lines = ["## Model Confidence", "", f"**{report['tier']}{score}.** {report['action']}", "",
+             report.get("summary", ""), ""]
+    for component in report.get("components", []):
+        value = component.get("value")
+        lines.append(f"- {component['label']}: " + (f"{value:.0%}" if value is not None
+                                                     else component.get("note") or "Not measured"))
+    for cap in report.get("caps", []):
+        lines.append(f"- Limit applied: {cap}")
+    spans = report.get("uncertain_spans") or []
+    if spans:
+        lines += ["", "Words the model was least sure about: " + ", ".join(
+            f"\"{span['text']}\" ({span['probability']:.0%})" for span in spans[:6])]
+    method = report.get("method") or {}
+    if method.get("note"):
+        lines += ["", f"_{method['note']}_"]
+    return "\n".join(lines) + "\n\n"
+
+
+def export_executive_brief_markdown(insight: BusinessInsight, persona_name: str = "KPMG Consultant",
+                                    model_confidence=None) -> str:
     """Export the same evidence, warnings and conditional framing shown in the UI."""
     confidence = insight.confidence
     status = ("Business action withheld; review validation warnings." if insight.validation_warnings or insight.what_study_found == ABSTENTION
@@ -373,7 +405,7 @@ def export_executive_brief_markdown(insight: BusinessInsight, persona_name: str 
 ## Question
 {insight.question}
 
-## Confidence Tier & Rationale
+{model_confidence_markdown(model_confidence)}## Evidence Check Tier & Rationale
 {confidence.tier if confidence else 'Not assessed'}{f' ({confidence.overall_score:.0%} evidence score)' if confidence else ''}
 
 {confidence.rationale if confidence else 'No confidence breakdown was supplied.'}

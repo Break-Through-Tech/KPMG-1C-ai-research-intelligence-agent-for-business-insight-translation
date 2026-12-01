@@ -43,6 +43,8 @@ arXiv metadata and PDFs → extracted sections → text chunks → MPNet embeddi
 
 The [shared ingestion code](notebooks/ingest.py) creates the Chroma index with `all-mpnet-base-v2` embeddings. The [retriever](notebooks/retrieval.py) filters non-content sections, limits how many chunks one paper can take, and uses a cross-encoder to select passages. It reserves room for multiple papers when a question calls for a comparison. The [answer checks](notebooks/answer_validation.py) flag invalid citation numbers, quotes that do not occur in the cited chunk, and certain answer contradictions. These checks cannot establish that every claim is true or that a quote supports the sentence next to it.
 
+Every answer also carries a **confidence score**: an estimate, calibrated on labeled answers, that the answer is fully correct. It is based on the model's token probabilities. Reranker relevance, the model's citation choices, a P(True) self-check and the source checks are shown alongside it and can lower it. Low confidence tells KPMG reviewers to research the topic independently or consult an expert. See [docs/CONFIDENCE.md](docs/CONFIDENCE.md).
+
 The current assistant workflow is in [the EDA workbook](notebooks/eda_workbook.ipynb). Raghul's [browser UI](frontend/README.md) puts live questions first and also includes example answers, source dialogs, saved briefs, and an evidence score. The evidence score helps reviewers inspect outputs; it is [not a calibrated correctness probability](docs/evidence_score.md). Query rewriting and Gemini remain optional paths outside the reported default evaluation.
 
 ## Setup and use

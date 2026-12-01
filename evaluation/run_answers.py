@@ -19,6 +19,7 @@ from retrieval import (  # noqa: E402
 from answer_validation import (  # noqa: E402
     ABSTENTION, answer_issues, attach_evidence, paper_search_answer,
 )
+import confidence as confidence_scoring  # noqa: E402
 
 GENERATION_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 550}
 
@@ -41,9 +42,12 @@ def notebook_prompt():
     raise RuntimeError("Notebook PROMPT assignment not found")
 
 
-def ask_ollama(prompt, model, host):
-    payload = json.dumps({"model": model, "prompt": prompt, "stream": False,
-                          "options": GENERATION_OPTIONS}).encode()
+def ask_ollama(prompt, model, host, options=None, top_logprobs=0):
+    body = {"model": model, "prompt": prompt, "stream": False,
+            "options": options or GENERATION_OPTIONS}
+    if top_logprobs:
+        body.update(logprobs=True, top_logprobs=top_logprobs)
+    payload = json.dumps(body).encode()
     request = urllib.request.Request(
         f"{host.rstrip('/')}/api/generate", payload,
         headers={"Content-Type": "application/json"}, method="POST")
@@ -189,6 +193,13 @@ def main(args):
     }
     if ids:
         config['selected_question_ids'] = ids
+    self_report = getattr(args, 'confidence', False)
+    signals = getattr(args, 'confidence_signals', False)
+    if self_report:
+        template = confidence_scoring.add_confidence_instructions(template)
+        config['notebook_prompt_sha256'] = hashlib.sha256(template.encode()).hexdigest()
+    if self_report or signals:
+        config['confidence'] = {'self_report': self_report, 'signals': signals}
     completed = load_completed(args.output, config, snapshots)
     focused_formatter = ResearchRetriever(None, rerank_model=retrieval.get("rerank_model"))
     for item in selected:
@@ -211,15 +222,26 @@ def main(args):
                        if needs_focused_context(item["query"]) and focused_formatter.rerank_model
                        else experiment_context(frozen, group_by_paper, selection_order))
             prompt = template.format(context=context, question=item["query"])
-            response = ask_ollama(prompt, args.model, args.host)
+            response = (ask_ollama(prompt, args.model, args.host, top_logprobs=5) if signals
+                        else ask_ollama(prompt, args.model, args.host))
             draft = response["response"].strip()
-            answer = attach_evidence(draft, chunks, item["query"])
+            # Remove a self-reported confidence line first so source checks never see "80%".
+            body, stated = (confidence_scoring.split_confidence(draft) if self_report
+                            else (draft, None))
+            answer = attach_evidence(body, chunks, item["query"])
             kind = "abstention" if answer == ABSTENTION else "answer"
+        draft_answer = answer
         draft_issues = answer_issues(answer, chunks)
         if draft_issues:
             answer = ("I could not verify a cited answer. Here are source matches to inspect:\n\n"
                       + paper_search_answer(chunks, item["query"]))
             kind = "source_review"
+        extra = {}
+        if self_report:
+            extra["self_reported_confidence"] = stated if draft else None
+        if signals:
+            extra["confidence_signals"] = collect_signals(
+                item["query"], draft_answer, chunks, context, response, args, kind)
         completed[item["id"]] = {
             "id": item["id"], "query": item["query"],
             "answer": answer, "response_kind": kind,
@@ -233,12 +255,32 @@ def main(args):
             "seconds": round(time.monotonic() - start, 1),
             "prompt_tokens": response.get("prompt_eval_count"),
             "answer_tokens": response.get("eval_count"),
+            **extra,
         }
         save_answers(args.output, config, args.retrieval, benchmark, completed)
         print(f"{item['id']}: {completed[item['id']]['seconds']}s, "
               f"{completed[item['id']]['answer_tokens']} output tokens", flush=True)
     save_answers(args.output, config, args.retrieval, benchmark, completed)
     print(f"Saved {len(completed)} answers to {args.output}")
+
+
+def collect_signals(question, draft_answer, chunks, context, response, args, kind):
+    """Confidence inputs for calibration: relevance logits, token and self-check signals.
+
+    Signals describe the model's draft (before any source-review fallback), so
+    labels can be assigned to what the model actually claimed.
+    """
+    logits = confidence_scoring.cross_encoder_logits(question, chunks, allow_download=True)
+    raw = confidence_scoring.compact_logprobs(response.get("logprobs")) if response else None
+    check_raw = None
+    if response and kind != "abstention":
+        check = ask_ollama(
+            confidence_scoring.self_check_prompt(question, context, draft_answer), args.model, args.host,
+            options={"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 24}, top_logprobs=10)
+        check_raw = {"response": check.get("response", ""),
+                     "logprobs": confidence_scoring.compact_logprobs(check.get("logprobs"))}
+    return {"draft_answer": draft_answer, "retrieval_logits": logits,
+            "logprobs": raw, "self_check_response": check_raw}
 
 
 def save_answers(path, config, retrieval_path, benchmark, completed):
@@ -278,4 +320,8 @@ if __name__ == "__main__":
     parser.add_argument('--ids', nargs='+', help='Generate only these benchmark question IDs, in this order')
     parser.add_argument('--group-by-paper', action='store_true', help='Group frozen passages under paper headings')
     parser.add_argument('--selection-order', action='store_true', help='Use saved reranker scores and reserved paper slots instead of vector order')
+    parser.add_argument('--confidence', action='store_true',
+                        help='Ask the model for a 0-100%% self-reported confidence line (RLCR-style) and save it')
+    parser.add_argument('--confidence-signals', action='store_true',
+                        help='Save token log-probabilities, a P(True) self-check and passage relevance for calibration')
     main(parser.parse_args())

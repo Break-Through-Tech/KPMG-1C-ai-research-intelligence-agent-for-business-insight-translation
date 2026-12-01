@@ -36,11 +36,29 @@ def bootstrap():
         "default_run": runs[0],
         "models": [model for model in app.MODELS if not model.startswith("gemini-")],
         "areas": list(app.KPMG_COLLECTION_AREAS),
+        "calibration": calibration_summary(),
     }
 
 
-def arxiv_brief_markdown(question, answer, sources):
-    lines = [f"# {question}", "", answer.strip(), "", "## Sources", ""]
+def calibration_summary():
+    """What the browser needs to explain how confidence numbers were produced."""
+    data = app.confidence_scoring.load_calibration()
+    if not data:
+        return {"calibrated": False, "thresholds": {"high": app.confidence_scoring.HIGH,
+                                                    "medium": app.confidence_scoring.MEDIUM}}
+    return {"calibrated": True, "n": data.get("n"), "label_source": data.get("label_source"),
+            "created": data.get("created"), "thresholds": data.get("thresholds"),
+            "profiles": [{"name": p["name"], "label": p.get("label", p["name"]),
+                          "description": p.get("description", ""), "label_source": p.get("label_source"),
+                          "features": [app.confidence_scoring.FEATURE_LABELS.get(f, f) for f in p["features"]],
+                          "metrics": p.get("metrics", {}), "reliability": p.get("reliability", [])}
+                         for p in data["profiles"]],
+            "baselines": data.get("baselines", [])}
+
+
+def arxiv_brief_markdown(question, answer, sources, report=None):
+    lines = [f"# {question}", "", app.model_confidence_markdown(report).rstrip(), "",
+             "## Answer", "", answer.strip(), "", "## Sources", ""]
     for source in sources:
         lines.append(f"- [{source['rank']}] {source['title']} — {source['section']} ({source['source_url']})")
     lines.extend(["", "Source checks do not establish factual accuracy. Review the cited passages."])
@@ -67,6 +85,7 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
             raise ValueError("No saved answer is available for this question.")
         question, answer = record["query"], record["answer"]
         chunks = app.demo_chunks(record, papers)
+        report = app.saved_confidence(record, chunks, run)
     elif mode == "live":
         if live_root is None and not arxiv_live:
             raise ConnectionError("Live research is not connected in this preview. You can continue browsing the saved research collection.")
@@ -76,28 +95,39 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
         model = payload.get("model", app.MODEL)
         if model not in [m for m in app.MODELS if not m.startswith("gemini-")]:
             raise ValueError("Choose a supported local model.")
+        consistency = payload.get("consistency", False)
+        if not isinstance(consistency, bool):
+            raise ValueError("Consistency must be true or false.")
         # Serialize model access; a preview must not flood a shared local service.
         if live_lock is None or not live_lock.acquire(blocking=False):
             raise ConnectionError("Another research request is running. Try again when it finishes.")
         try:
             retriever = app.load_arxiv_retriever() if arxiv_live else app.load_live_retriever(live_root)
-            result, error = app.try_live_answer(retriever, question.strip(), persona.context, model=model)
+            trace = {}
+            result, error = app.try_live_answer(retriever, question.strip(), persona.context, model=model,
+                                                trace=trace)
             if error:
                 raise ConnectionError(
                     "Could not search arXiv or reach local Ollama. Check your internet connection and Ollama."
                     if arxiv_live else "The local model is unavailable. Saved research remains available."
                 )
             answer, chunks = result
+            question = question.strip()
+            report = app.assess_live_confidence(question, answer, chunks, trace,
+                                                consistency_samples=3 if consistency else 0)
         finally:
             live_lock.release()
         run = None
     else:
         raise ValueError("Choose saved or live research.")
-    insight = app.format_structured_business_insight(question, answer, chunks, persona.context)
+    insight = app.format_structured_business_insight(question, answer, chunks, persona.context,
+                                                     model_confidence=report)
+    relevance = {row["rank"]: row["relevance"] for row in report.passages}
     sources = []
     for chunk in chunks:
         source = asdict(chunk)
         source["score"] = chunk.score if math.isfinite(chunk.score) else None
+        source["relevance"] = relevance.get(chunk.rank)
         source["source_url"] = app.safe_arxiv_url(chunk.source_url)
         sources.append(source)
     return {"id": payload.get("id") if mode == "saved" else None,
@@ -106,9 +136,10 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
             "run": run, "persona": persona_key, "persona_name": persona.name,
             "question": question, "answer": answer, "insight": asdict(insight), "sources": sources,
             "checks": app.answer_issues(answer, chunks),
-            "markdown": (arxiv_brief_markdown(question, answer, sources)
+            "confidence": report.to_dict(),
+            "markdown": (arxiv_brief_markdown(question, answer, sources, report)
                          if mode == "live" and arxiv_live else
-                         app.export_executive_brief_markdown(insight, persona.name))}
+                         app.export_executive_brief_markdown(insight, persona.name, report))}
 
 
 class FrontendServer(ThreadingHTTPServer):

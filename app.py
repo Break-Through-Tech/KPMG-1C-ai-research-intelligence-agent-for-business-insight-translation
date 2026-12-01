@@ -8,6 +8,7 @@ import json
 import hashlib
 import math
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -17,8 +18,9 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "notebooks"))
 
 from answer_validation import ABSTENTION, answer_issues, attach_evidence, paper_search_answer
+import confidence as confidence_scoring
 from business_translator import (
-    KPMG_COLLECTION_AREAS, format_structured_business_insight,
+    KPMG_COLLECTION_AREAS, format_structured_business_insight, model_confidence_markdown,
     export_executive_brief_markdown, infer_collection_area, recommend_min_papers, reformat_prompt,
 )
 from personas import selectable_personas
@@ -52,7 +54,8 @@ def available_evaluation_runs(root: Path = ROOT) -> list[str]:
                 complete.append(path.name)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    preferred = ("answers_after_parser_integrated.json", "answers_qwen_branch_final.json",
+    preferred = ("answers_confidence_qwen.json", "answers_after_parser_integrated.json",
+                 "answers_confidence_llama32.json", "answers_qwen_branch_final.json",
                  "answers_grounded.json")
     return sorted(complete, key=lambda name: (preferred.index(name) if name in preferred else len(preferred), name))
 
@@ -142,14 +145,36 @@ def load_arxiv_retriever():
     return ArxivRetriever(ROOT / ".evaluation_cache" / "arxiv")
 
 
+GENERATION_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 550}
+
+
+def ollama_generate(prompt: str, model: str, options: dict, *, top_logprobs: int = 5,
+                    timeout: int = 180) -> dict:
+    """Call local Ollama and request token log-probabilities for confidence scoring."""
+    payload = json.dumps({
+        "model": model, "prompt": prompt, "stream": False, "options": options,
+        "logprobs": top_logprobs > 0, "top_logprobs": top_logprobs,
+    }).encode("utf-8")
+    request = Request(OLLAMA_HOST + "/api/generate", data=payload,
+                      headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
 def live_answer(
     retriever: ResearchRetriever, question: str, persona_context: str,
     k: int = 5, min_papers: int | None = None, collection_area: str | None = None,
-    rewrite: bool = False, model: str = MODEL,
+    rewrite: bool = False, model: str = MODEL, trace: dict | None = None,
 ) -> tuple[str, list[RetrievedChunk]]:
-    """Retrieve with synthesis reservations, generate via the chosen model, and attach quotes."""
+    """Retrieve with synthesis reservations, generate via the chosen model, and attach quotes.
+
+    When `trace` is a dict it receives what confidence scoring needs: the prompt,
+    the passage context, the raw draft and its token log-probabilities.
+    """
     if model not in MODELS:
         raise ValueError("Select a supported live model.")
+    trace = trace if trace is not None else {}
+    trace.update(model=model, kind="abstention", draft=None, logprobs=None, prompt=None, context=None)
     query = reformat_prompt(question) if rewrite else question
     chunks = retriever.retrieve(
         query, k=k, fetch_k=60, collection_area=collection_area,
@@ -158,12 +183,14 @@ def live_answer(
     if not chunks:
         return ABSTENTION, []
     if asks_which_papers(question):
+        trace["kind"] = "paper_matches"
         return paper_search_answer(chunks, question), chunks
     from evaluation.run_answers import notebook_prompt
 
     context = (retriever.format_focused_context(question, chunks)
                if needs_focused_context(question) else retriever.format_context(chunks))
     prompt = notebook_prompt().format(question=question, context=context)
+    trace.update(prompt=prompt, context=context)
     if model.startswith("gemini-"):
         # Match the notebook's optional provider; no cloud dependency in offline mode.
         from dotenv import load_dotenv
@@ -177,18 +204,16 @@ def live_answer(
             response = client.models.generate_content(model=model, contents=prompt, config={"temperature": 0})
             answer = response.text
     else:
-        payload = json.dumps({
-            "model": model, "prompt": prompt, "stream": False,
-            "options": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 550},
-        }).encode("utf-8")
-        request = Request(OLLAMA_HOST + "/api/generate", data=payload,
-                          headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=180) as response:
-            answer = json.loads(response.read())["response"]
+        generated = ollama_generate(prompt, model, GENERATION_OPTIONS)
+        answer = generated["response"]
+        trace["logprobs"] = generated.get("logprobs")
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("The model returned no answer.")
+    trace.update(draft=answer, kind="answer")
     checked = attach_evidence(answer, chunks, question)
     if answer_issues(checked, chunks):
+        trace["kind"] = "source_review"
+        trace["unverified_answer"] = checked
         matches = paper_search_answer(chunks, question)
         return (("I could not verify a cited answer. Here are source matches to inspect:\n\n" + matches)
                 if matches != ABSTENTION else ABSTENTION), chunks
@@ -203,21 +228,168 @@ def try_live_answer(retriever: ResearchRetriever, question: str, persona_context
         return None, f"Live mode unavailable ({type(error).__name__}); browsing saved benchmark answers."
 
 
+def assess_live_confidence(
+    question: str, answer: str, chunks: list[RetrievedChunk], trace: dict | None,
+    consistency_samples: int = 0,
+) -> confidence_scoring.ConfidenceReport:
+    """Measure confidence for a live answer; extra model calls degrade gracefully.
+
+    Retrieval: cross-encoder relevance of each passage to the original question.
+    Generation: token log-probabilities captured during answering.
+    Self-check: P(Yes) when the same local model audits the answer (one short call).
+    Consistency (optional): agreement with `consistency_samples` sampled answers.
+    """
+    trace = trace or {}
+    model = trace.get("model") or MODEL
+    not_measured = {}
+    logits = confidence_scoring.cross_encoder_logits(question, chunks)
+    if logits is None:
+        not_measured["retrieval"] = "Relevance model unavailable offline."
+    kind = trace.get("kind")
+    abstained = kind == "answer" and bool(re.search(
+        r"\b(?:provided\s+)?(?:papers?|passages?)\s+(?:do|does)\s+not\s+(?:directly\s+)?(?:address|answer|provide)\b",
+        answer, re.I)) and not re.search(r"\[\d+\]", answer)
+    llm_answer = kind in {"answer", "source_review"} and not abstained
+    self_check = None
+    samples = []
+    if not llm_answer:
+        reason = "No generated answer to score (search results or abstention)."
+        not_measured.update(citation_choice=reason, wording=reason, self_check=reason, consistency=reason)
+    elif model.startswith("gemini-"):
+        reason = "Not available for Gemini (no token probabilities)."
+        not_measured.update(citation_choice=reason, wording=reason, self_check=reason,
+                            consistency="Only available for local models.")
+    else:
+        if not trace.get("logprobs"):
+            not_measured.update(citation_choice="The model did not return token probabilities.",
+                                wording="The model did not return token probabilities.")
+        audited = trace.get("unverified_answer") or answer
+        try:
+            response = ollama_generate(
+                confidence_scoring.self_check_prompt(question, trace.get("context") or "", audited),
+                model, {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 24},
+                top_logprobs=10, timeout=120)
+            self_check = confidence_scoring.parse_self_check(response)
+        except Exception:
+            not_measured["self_check"] = "The self-check call to the local model failed."
+        if consistency_samples > 0 and trace.get("prompt"):
+            for seed in range(1, consistency_samples + 1):
+                try:
+                    response = ollama_generate(
+                        trace["prompt"], model, {**GENERATION_OPTIONS, "temperature": 0.8, "seed": seed},
+                        top_logprobs=0)
+                    samples.append(response.get("response", ""))
+                except Exception:
+                    break
+            if not samples:
+                not_measured["consistency"] = "Sampling extra answers failed."
+        else:
+            not_measured["consistency"] = "Off. Turn on the consistency check to sample extra answers."
+    # Token signals describe the model's draft. If a source-review fallback replaced it,
+    # the report is capped Low; relevance is still measured for the passages it cited.
+    generation = confidence_scoring.generation_signals(trace.get("logprobs")) if llm_answer else None
+    body = re.split(r"\n\s*Evidence\s*:", trace.get("unverified_answer") or answer, maxsplit=1, flags=re.I)[0]
+    cited = {int(n) for n in re.findall(r"\[(\d+)\]", body)}
+    return confidence_scoring.build_report(
+        question, answer, chunks,
+        retrieval=confidence_scoring.retrieval_signals(chunks, logits, cited),
+        generation=generation, self_check=self_check,
+        consistency=confidence_scoring.consistency_signals(trace.get("draft") or answer, samples) if samples else None,
+        not_measured=not_measured,
+    )
+
+
+def saved_confidence(record: dict, chunks: list[RetrievedChunk], run: str | None,
+                     root: Path = ROOT) -> confidence_scoring.ConfidenceReport:
+    """Confidence for a saved benchmark answer without loading any model.
+
+    Uses signals stored with the run (new runs) or a precomputed relevance file
+    (evaluation/results/confidence/<run>); anything else is reported as not recorded.
+    """
+    stored = record.get("confidence_signals") or {}
+    sidecar = {}
+    if run:
+        try:
+            path = root / "evaluation/results/confidence" / run
+            sidecar = json.loads(path.read_text(encoding="utf-8"))["questions"].get(record["id"], {})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            sidecar = {}
+    logits = stored.get("retrieval_logits") or sidecar.get("retrieval_logits")
+    answer = record["answer"]
+    reason = "Not recorded for this saved run."
+    not_measured = {"consistency": "Only measured for live questions."}
+    if logits is None:
+        not_measured["retrieval"] = "Relevance scores were not saved for this run."
+    generation = confidence_scoring.generation_signals(
+        confidence_scoring.expand_logprobs(stored.get("logprobs")))
+    check = stored.get("self_check_response")
+    self_check = confidence_scoring.parse_self_check(
+        {"response": check.get("response", ""),
+         "logprobs": confidence_scoring.expand_logprobs(check.get("logprobs"))}
+    ) if isinstance(check, dict) else None
+    if generation is None:
+        not_measured.update(citation_choice=reason, wording=reason)
+    if self_check is None:
+        not_measured["self_check"] = reason
+    unverified = stored.get("draft_answer") if record.get("response_kind") == "source_review" else None
+    body = re.split(r"\n\s*Evidence\s*:", unverified or answer, maxsplit=1, flags=re.I)[0]
+    cited = {int(n) for n in re.findall(r"\[(\d+)\]", body)}
+    return confidence_scoring.build_report(
+        record["query"], answer, chunks,
+        retrieval=confidence_scoring.retrieval_signals(chunks, logits, cited),
+        generation=generation, self_check=self_check, not_measured=not_measured,
+    )
+
+
 def safe_arxiv_url(url: str) -> str | None:
     """Only expose direct arXiv links from provenance metadata."""
     parsed = urlparse(url)
     return url if parsed.scheme in {"https", "http"} and parsed.netloc == "arxiv.org" else None
 
 
-def render_answer(st, question: str, answer: str, chunks: list[RetrievedChunk], persona_context: str, persona_name: str = "KPMG Consultant") -> None:
+def render_confidence(st, report) -> None:
+    """Tier callout plus the signals behind it; Low/No answer tells reviewers what to do next."""
+    data = report.to_dict()
+    headline = (f"{data['tier']} confidence ({data['percent']}%)" if data["percent"] is not None
+                else data["tier"])
+    message = f"**{headline}.** {data['action']}"
+    {"High": st.success, "Medium": st.warning}.get(data["tier"], st.error)(message)
+    with st.expander("How confident is the model? Signals behind this score"):
+        st.caption(data["summary"])
+        for component in data["components"]:
+            if component["value"] is None:
+                st.caption(f"{component['label']}: {component['note']}")
+            else:
+                suffix = " (in score)" if component.get("in_score") else ""
+                st.progress(component["value"], text=f"{component['label']}{suffix}: {component['value']:.0%}")
+        for cap in data["caps"]:
+            st.caption(f"Limit applied: {cap}")
+        if data["uncertain_spans"]:
+            st.caption("Words the model was least sure about: " + ", ".join(
+                f"\"{span['text']}\" ({span['probability']:.0%})" for span in data["uncertain_spans"][:6]))
+        if data["self_reported"] is not None:
+            st.caption(f"Model's stated confidence: {data['self_reported']:.0%} (self-reported, not used in the score).")
+        st.caption(data["method"].get("note", ""))
+
+
+def render_answer(st, question: str, answer: str, chunks: list[RetrievedChunk], persona_context: str,
+                  persona_name: str = "KPMG Consultant", report=None) -> None:
     """Present business hypotheses, mechanical checks, and original passages separately."""
-    insight = format_structured_business_insight(question, answer, chunks, persona_context)
+    if report is None:
+        report = confidence_scoring.build_report(question, answer, chunks, not_measured={
+            key: "Not measured in this view." for key in ("retrieval", "citation_choice", "wording",
+                                                           "self_check", "consistency")})
+    render_confidence(st, report)
+    insight = format_structured_business_insight(question, answer, chunks, persona_context,
+                                                 model_confidence=report)
     business, technical, sources = st.tabs([
         "KPMG Business Insight Translation", "Grounded Technical Answer & Mechanical Verification",
         "Retrieved Source Passages & Provenance",
     ])
     with business:
         confidence = insight.confidence
+        st.metric("Model confidence", f"{report.percent}%" if report.percent is not None else "—", report.tier,
+                  delta_color="off")
         st.metric("Evidence review tier", confidence.tier)
         st.metric("Heuristic evidence score", f"{confidence.overall_score:.0%}")
         st.caption(confidence.rationale)
@@ -228,7 +400,7 @@ def render_answer(st, question: str, answer: str, chunks: list[RetrievedChunk], 
             column.metric(label, f"{value:.0%}")
         if insight.validation_warnings:
             st.warning("Business action withheld: " + "; ".join(insight.validation_warnings))
-        st.download_button("Download executive brief", export_executive_brief_markdown(insight, persona_name),
+        st.download_button("Download executive brief", export_executive_brief_markdown(insight, persona_name, report),
                            file_name="kpmg-executive-brief.md", mime="text/markdown")
         st.caption("Business framing is a proposed application for review, not a paper finding.")
         for title, body in (("What the Study Found", insight.what_study_found),
@@ -280,6 +452,7 @@ def main() -> None:
     k = st.sidebar.slider("Top-k chunks", 3, 10, 5)
     synthesis = st.sidebar.selectbox("Cross-paper synthesis (minimum papers)", ["Auto", "1", "2", "3"])
     rewrite = st.sidebar.checkbox("Rewrite business queries for retrieval", value=False)
+    consistency = st.sidebar.checkbox("Consistency check (3 extra samples, slower)", value=False)
     retriever = None
     if mode == "Live RAG":
         try:
@@ -293,21 +466,24 @@ def main() -> None:
                 st.warning("Enter a research question.")
             else:
                 selected_area = infer_collection_area(question) if area == "Auto" else None if area == "All" else area
-                with st.spinner("Retrieving and checking evidence..."):
+                trace = {}
+                with st.spinner("Retrieving, answering and measuring confidence..."):
                     result, error = try_live_answer(
                         retriever, question, persona.context, k=k,
                         min_papers=None if synthesis == "Auto" else int(synthesis),
-                        collection_area=selected_area, rewrite=rewrite, model=model,
+                        collection_area=selected_area, rewrite=rewrite, model=model, trace=trace,
                     )
+                    report = None if error else assess_live_confidence(
+                        question, *result, trace, consistency_samples=3 if consistency else 0)
                 if error:
                     st.warning(error)
                     retriever = None
                 else:
-                    st.session_state["live_result"] = (question, *result)
+                    st.session_state["live_result"] = (question, *result, report)
         if retriever is not None:
             if "live_result" in st.session_state:
-                question, answer, chunks = st.session_state["live_result"]
-                render_answer(st, question, answer, chunks, persona.context, persona.name)
+                question, answer, chunks, report = st.session_state["live_result"]
+                render_answer(st, question, answer, chunks, persona.context, persona.name, report)
             return
     st.info("Saved benchmark demo: 25 fixed questions. Retrieval controls apply only in live mode; "
             "saved answers and passage order are unchanged. These are diagnostic outputs, not validated business advice.")
@@ -325,7 +501,9 @@ def main() -> None:
         record = st.selectbox("Benchmark question", records, format_func=lambda row: f"{row['id']}: {row['query']}")
         if not record["saved_answer_available"]:
             st.warning("No saved answer for this question.")
-        render_answer(st, record["query"], record["answer"], demo_chunks(record, papers, metadata), persona.context, persona.name)
+        record_chunks = demo_chunks(record, papers, metadata)
+        render_answer(st, record["query"], record["answer"], record_chunks, persona.context, persona.name,
+                      saved_confidence(record, record_chunks, run))
         st.subheader("Five sample paper insights")
         for paper_id, title in papers.items():
             sample = next((row for row in records if row["relevant_papers"] == [paper_id]), None)

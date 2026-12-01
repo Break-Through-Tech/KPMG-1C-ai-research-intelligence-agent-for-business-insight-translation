@@ -34,9 +34,13 @@ The chat starts in **Ask arXiv** mode. Each question searches arXiv's catalog, r
 
 To rerun the fixed five-paper evaluation path instead, use `python frontend_server.py --port 8765 --live-root .`. The local server listens only on `127.0.0.1`; it has no account system and is meant for local review, not public hosting. The Gemini option remains in the Streamlit app and notebook, not this browser UI.
 
+## Confidence score
+
+Each brief shows a **Confidence** panel: a 0–100% estimate that the answer is fully correct, a tier (High, Medium, Low or No answer) and what the reviewer should do next. Low and No answer tell the team to research the topic independently or consult a subject-matter expert, and Low withholds the business recommendation. The panel lists the signals behind the score, including source relevance, citation choice, answer certainty from token probabilities, the self-check and source checks. Words the model was unsure about are highlighted in the answer. Tick **Consistency check** before asking a live question to also sample three extra answers; this is slower. The Evaluation page shows the calibration results. See [docs/CONFIDENCE.md](../docs/CONFIDENCE.md) for the method and its limits.
+
 ## What the evidence signal means
 
-Raghul's evidence breakdown combines retrieval, citation, quote and numeric, and source-diversity indicators. It is a reviewer aid, **not a calibrated probability that the answer is correct**. Missing saved retrieval scores are shown as missing, not invented. A warning can withhold a proposed business action while leaving the technical answer visible for inspection. Human reviewers still need to judge whether each claim follows from its cited passage and whether the proposed application is useful.
+The older evidence breakdown (now under "Source-check breakdown" in the Confidence panel) combines retrieval, citation, quote and numeric, and source-diversity indicators. It is a reviewer aid, **not a calibrated probability that the answer is correct**. Missing saved retrieval scores are shown as missing, not invented. A warning can withhold a proposed business action while leaving the technical answer visible for inspection. Human reviewers still need to judge whether each claim follows from its cited passage and whether the proposed application is useful.
 
 ## Files and verification
 

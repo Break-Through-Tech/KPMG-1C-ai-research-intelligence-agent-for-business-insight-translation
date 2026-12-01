@@ -1725,3 +1725,243 @@ dialog form {
     gap: 10px;
   }
 }
+
+/* Confidence scoring ------------------------------------------------------ */
+:root {
+  --red: #9b3326;
+}
+.tag.tier-tag.high {
+  background: #eaf3ef;
+  color: var(--green);
+}
+.tag.tier-tag.medium,
+.tag.tier-tag.none {
+  background: #fbf2e0;
+  color: var(--amber);
+}
+.tag.tier-tag.low {
+  background: #fbeceb;
+  color: var(--red);
+}
+.confidence-panel {
+  border-top: 4px solid var(--line);
+}
+.confidence-panel.high {
+  border-top-color: #3f8f72;
+}
+.confidence-panel.medium {
+  border-top-color: #c99a3e;
+}
+.confidence-panel.low {
+  border-top-color: #c4503f;
+}
+.confidence-panel.none {
+  border-top-color: #9aa8b8;
+}
+.confidence-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 6px;
+}
+.confidence-score strong {
+  font-size: 32px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.tier-badge {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--soft);
+  color: var(--muted);
+}
+.tier-badge.high {
+  background: #eaf3ef;
+  color: var(--green);
+}
+.tier-badge.medium,
+.tier-badge.none {
+  background: #fbf2e0;
+  color: var(--amber);
+}
+.tier-badge.low {
+  background: #fbeceb;
+  color: var(--red);
+}
+.evidence-panel meter.confidence-meter {
+  height: 9px;
+  margin: 4px 0 14px;
+}
+.evidence-panel meter::-webkit-meter-suboptimum-value {
+  background: #c99a3e;
+}
+.evidence-panel meter::-webkit-meter-even-less-good-value {
+  background: #c4503f;
+}
+.evidence-panel meter:-moz-meter-sub-optimum::-moz-meter-bar {
+  background: #c99a3e;
+}
+.evidence-panel meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: #c4503f;
+}
+.confidence-action {
+  font-size: 13px !important;
+  font-weight: 600;
+  color: var(--ink) !important;
+  line-height: 1.55 !important;
+  margin-bottom: 8px;
+}
+.confidence-panel.low .confidence-action {
+  color: var(--red) !important;
+}
+.confidence-summary {
+  font-size: 12px !important;
+}
+.cap-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #795d2e;
+}
+.metric-row.unavailable strong {
+  color: var(--muted);
+}
+.component-note {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px !important;
+  line-height: 1.5;
+}
+.score-details.nested {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 6px;
+}
+.evidence-tier.small {
+  font-size: 18px;
+  margin-top: 8px;
+}
+.confidence-banner strong {
+  font-weight: 650;
+}
+.status-bar.confidence-banner.medium,
+.status-bar.confidence-banner.none {
+  background: #fff8e9;
+  border-color: #ecdfbd;
+  color: #795d2e;
+}
+.status-bar.confidence-banner.low {
+  background: #fff3f1;
+  border-color: #f0d0c9;
+  color: #8a3326;
+}
+mark.uncertain {
+  background: #fff0c4;
+  color: inherit;
+  border-bottom: 2px dotted #c99a3e;
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: help;
+}
+.uncertain-legend {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 12px;
+}
+.relevance-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.relevance-chip.high {
+  background: #eaf3ef;
+  color: var(--green);
+}
+.relevance-chip.medium {
+  background: #fbf2e0;
+  color: var(--amber);
+}
+.relevance-chip.low {
+  background: #fbeceb;
+  color: var(--red);
+}
+.source-note {
+  font-size: 12px;
+  margin-bottom: 14px;
+}
+.source-preview > span {
+  display: block;
+}
+.check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.saved-meta {
+  margin: 8px 0 4px;
+}
+.calibration-heading {
+  margin-top: 34px;
+}
+.calibration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.calibration-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+}
+.calibration-card h3 {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.calibration-card .muted {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.calibration-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 12px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.calibration-metrics strong {
+  color: var(--ink);
+  margin-left: 4px;
+}
+table.reliability {
+  width: 100%;
+  font-size: 12px;
+}
+table.reliability meter {
+  width: 90px;
+  height: 7px;
+  vertical-align: middle;
+}
+.in-score {
+  font-size: 10px;
+  color: var(--action);
+  background: #e9f2fb;
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-left: 4px;
+}
