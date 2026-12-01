@@ -3,4 +3,6 @@ arxiv_data/
 .evaluation_cache/
 __pycache__/
 .pytest_cache/
+.ipynb_checkpoints/
 .env
+private_notes.md

@@ -1,116 +1,142 @@
-# Evaluation on the committed research papers
+# Evaluation guide
 
-`benchmark.json` contains 25 questions and labels drafted by Codex
-(GPT-6-Sol) from the five PDFs in `data/`: 20 single-paper questions, three
-cross-paper questions, and two questions the papers cannot answer. The labeled
-fact snippets were checked against the source PDFs during preparation; the repo
-does not document an independent human annotation pass. This is a small
-project-specific diagnostic set, not a population-level estimate of RAG quality
-or a BEIR benchmark.
+## What the two datasets are
 
-## Use the changes in the team notebook
+The **five-paper arXiv set** is the five PDFs committed in `data/`. Its 25 questions and relevance labels in [`benchmark.json`](benchmark.json) were drafted by Codex (GPT-6-Sol), then checked against the PDFs during preparation. Twenty questions ask about one paper, three ask across papers, and two have no answer in the papers. There is no documented independent human annotation pass. This set is useful for finding specific failures, not estimating how the assistant will perform on every research topic.
 
-Open [`notebooks/eda_workbook.ipynb`](../notebooks/eda_workbook.ipynb) and run
-its metadata, PDF extraction, parser, and embeddings cells, followed by the
-shared-index and research-assistant cells. The notebook now calls
-`notebooks/ingest.py`, `notebooks/retrieval.py`, and
-`notebooks/answer_validation.py` directly. It builds a resumable Chroma index,
-skips reference sections, reranks candidate passages, shows stable chunk IDs
-with citations, and checks that any attached quote appears in its cited chunk.
-The notebook has its own step-by-step setup note immediately above the answer
-cell. Install `evaluation/requirements.txt`; the answer cell uses a local
-Ollama server with `llama3.2` by default. It writes a new
-`research_mpnet_cosine_v3_citable` collection so an older index cannot hide
-the parser and citation-metadata changes.
+New users can start with the seven-question [sample dataset](../sample_data/README.md), which points to the committed PDFs and gives short manual checks without requiring a full benchmark run.
 
-## Run the retrieval evaluation
+The **BEIR SciFact subset** comes from the official [BEIR SciFact dataset](https://github.com/beir-cellar/beir). We sample 20 test claims with seed 42, include all 19 distinct relevant articles for them, then add fixed random distractors to make 500 articles. We index each title and abstract. Because the corpus is reduced, these numbers cannot be compared with published full-corpus BEIR scores. SciFact tests retrieval relevance only; it does not test generated answers or business usefulness.
+
+## Current default: Qwen + hybrid retrieval
+
+The notebook uses **Qwen 3.5 9B**, BM25 + dense reciprocal-rank fusion, the
+cross-encoder reranker (`k=5`, `fetch_k=60`, at most 4 passages per paper,
+rerank gap 8, vector ordering), and paper-grouped context. Local answers use
+`notebooks/structured_answers.py`: coverage policy, citation-only schema, no
+repair, thinking disabled, temperature 0, seed 42, context 12,288 and output
+limit 1,800. The optional Gemini path keeps its separate plain-text prompt.
+
+Two routing rules from the earlier `qwen2.5:7b` pipeline are kept on top:
+"Which papers..." questions return labeled paper matches with excerpts and no
+model call (q21–q23, q25), and comparison or "how much" questions receive short
+focused excerpts (q08, q11, q15).
+
+**Scores and their limits.** The 25-question hybrid assessment
+([`qwen_hybrid_assessment.md`](results/qwen_hybrid_assessment.md)) scored
+20 Complete, 2 Partial, 1 Major issue, 2 Correct abstentions. That run used the
+corpus from **before** the PDF parser fix (fingerprint `ca5f3c8351d1`; the
+integrated index is `bda9f4863bbe`) and did **not** include the routing rules
+above. Rerun it on the integrated index before quoting it for the current
+notebook. Citation placement and numerical attribution still require review.
+No LLM judge or additional repair call is enabled.
+
+To generate fresh artifacts with the structured configuration:
+
+```bash
+ollama pull qwen3.5:9b
+# Start ollama serve separately if the local server is not already running.
+python evaluation/retrieval_sweep.py --variants hybrid --output-dir evaluation/results/current_hybrid_retrieval
+python evaluation/optimize_answers.py --model qwen3.5:9b --policy coverage --evidence-mode citation --retrieval evaluation/results/current_hybrid_retrieval/hybrid.json --output evaluation/results/current_qwen_hybrid_answers.json
+```
+
+`optimize_answers.py`, rather than `run_answers.py`, reproduces the notebook's
+structured local generation path. Evaluation artifacts store the raw answer;
+the notebook additionally attaches source excerpts and references. Use new
+output paths when changing configurations.
+
+## Try the assistant in the notebook
+
+Install `evaluation/requirements.txt` and JupyterLab. Start [Ollama](https://ollama.com/) in a separate terminal and pull `qwen3.5:9b`. Open [`notebooks/eda_workbook.ipynb`](../notebooks/eda_workbook.ipynb) from `notebooks/`, then scroll to **“Run the research assistant on the five committed papers.”** Run the next two setup cells and edit the example question. The first setup cell opens the cached five-paper index (building it if missing) and enables hybrid retrieval. The earlier EDA cells are separate and are not needed for this demo. After editing the notebook or rebuilding the index, rerun both setup cells; the retriever caches its keyword corpus.
+
+The notebook checks citation IDs and requires a literal quote from every cited passage. If a generated answer fails those checks, it shows source matches for review instead of presenting the unchecked draft. These mechanical checks do **not** prove that the cited passage supports every claim, and the paper-match keyword gate can miss relevant papers with different wording.
+
+## Latest experiments: prompt, tables and selective rewriting
+
+See [`prompt_tables_rewrite_assessment.md`](results/prompt_tables_rewrite_assessment.md)
+for the completed comparisons: Qwen/hybrid 20 complete answers, focused prompt
+19, table-aware retrieval 18, selective rewriting 21 (25 questions each,
+including two correct abstentions). The focused policy removes a major factual
+error but sacrifices completeness; rewriting's +1 is below the +2 adoption
+threshold, so the default is unchanged. Reviews and raw answers are displayed
+first in `notebooks/answer_review.ipynb`.
+
+Experimental implementations:
+
+- `notebooks/structured_answers.py`: opt-in `focused` and `focused_v2` policies;
+  neither is the default. The second variant was stopped after four cases.
+- `notebooks/table_documents.py`: conservative numeric-table extraction with
+  repeated captions, headers, row labels and group labels. Install optional
+  dependencies with `python -m pip install -r evaluation/requirements-tables.txt`.
+- `evaluation/rewrite_queries.py` and `experimental_retrieval.py`: query-only
+  selective rewriting, original-plus-rewritten hybrid candidate fusion, and
+  reranking against the original question. This is distinct from the notebook's
+  optional `rewrite_query` flag, which remains off by default.
+- `evaluation/assemble_paired_run.py`: verified reuse for identical inputs,
+  recording source hashes per answer.
+
+## Reproduce retrieval checks
 
 From the repository root:
 
 ```bash
 python -m pip install -r evaluation/requirements.txt
-python evaluation/run_retrieval.py
+python evaluation/run_retrieval.py --output evaluation/results/retrieval_integrated_frozen.json --per-paper 4 --fetch-k 60 --rerank-model cross-encoder/ms-marco-MiniLM-L6-v2 --max-rerank-gap 8 --order-by-vector
+python evaluation/run_beir_scifact.py --output evaluation/results/beir_scifact_after_integration.json --rerank-model cross-encoder/ms-marco-MiniLM-L6-v2 --max-rerank-gap 8 --order-by-vector
 python -m pytest -q
 ```
 
-The script reads the checked-in PDFs, executes the `process_paper` parser from
-`notebooks/eda_workbook.ipynb`, calls `notebooks/ingest.py` to build a cosine
-Chroma index with the notebook's MPNet model, and calls
-`notebooks/retrieval.py`. The index is cached under `.evaluation_cache/` and is
-invalidated when a PDF or the parser changes. Results go to
-`evaluation/results/retrieval.json`.
+The arXiv script parses the five PDFs with the notebook's `process_paper` function, uses `notebooks/ingest.py` to make MPNet embeddings in cosine Chroma, and runs `notebooks/retrieval.py` (vector + reranker; the hybrid variant is produced by `retrieval_sweep.py`). The cached index lives under `.evaluation_cache/`; its fingerprint changes when the parser, ingestion code, or PDFs change. New reports are **frozen snapshots**: they include the exact selected passage text, metadata, scores, ordering, formatted context, source list, and benchmark hash. Keep each report unchanged when comparing answer models or prompts. The BEIR script verifies the downloaded archive's published MD5 checksum and uses the same ingestion and retrieval code on the sampled titles and abstracts.
 
-Paper-level `macro_recall_at_k` averages the fraction of labeled relevant
-papers found per answerable question. `mrr_at_k` uses the rank of the first
-relevant **paper**. `evidence_coverage` is the share of labeled fact snippets
-found literally (ignoring PDF punctuation and whitespace) in the retrieved
-chunks. It measures whether the generator received specific evidence, **not**
-whether its answer was factual. The two unanswerable questions are counted
-separately. `citation_metadata_complete` checks paper IDs and source URLs on
-returned chunks; it does not validate generated citations.
+On the five PDFs, the vector + reranker retriever finds all labeled relevant papers for **23/23 answerable questions**, and **23/28** labeled fact snippets appear literally in selected chunks (the original baseline found 7/28). `evidence_coverage` is an exact wording check, not answer accuracy. The PDF parser fix removed repeated page headers and false table-caption headings; the integrated index has 288 chunks, one fewer than before. On the tiny SciFact subset, the relevant article ranks first for **18/20** claims and appears in the first five for **20/20**; MRR@10 is **0.950** and nDCG@10 is **0.963**. SciFact does not use the PDF parser, so the parser fix did not change its results.
 
-To reproduce the notebook's current retrieval settings on the five PDFs:
+## Reproduce plain-text answer checks
+
+`run_answers.py` is the plain-text runner. It uses the notebook's `PROMPT`
+(the Gemini-path prompt), the same paper-search and focused-context routing as
+the notebook, and the fallback to source review when checks fail. It **replays a
+frozen retrieval snapshot**: it does not open Chroma, load embeddings, or search
+again. First create a snapshot with the `run_retrieval.py` command above, then:
 
 ```bash
-python evaluation/run_retrieval.py --output evaluation/results/retrieval_ordered.json --per-paper 4 --fetch-k 60 --rerank-model cross-encoder/ms-marco-MiniLM-L6-v2 --max-rerank-gap 8 --order-by-vector
+python evaluation/run_answers.py --model qwen2.5:7b --retrieval evaluation/results/retrieval_integrated_frozen.json --output evaluation/results/answers_integrated_frozen.json
+python evaluation/check_answers.py --answers evaluation/results/answers_integrated_frozen.json --output evaluation/results/answer_checks_integrated_frozen.json
 ```
 
-The latest run found all labeled relevant papers and 23/28 labeled snippets
-literally in selected chunks. The original baseline found 7/28 snippets. This
-strict wording check does not measure answer correctness.
+Reuse the same `--retrieval` file with a new `--output` for each model or prompt
+comparison. `--ids`, `--group-by-paper` and `--selection-order` change which
+questions run and how passages are presented, never the passages themselves.
 
-## BEIR SciFact relevance test
+Each answer records the raw model draft, its issues, the final response, the
+exact generation context, the passages used, generation time, and whether it is
+a direct answer, source-only paper list, source review, or abstention.
 
-```bash
-python evaluation/run_beir_scifact.py
-```
+**Resuming.** Completed questions resume only when the stored run fingerprint
+matches the model name and Ollama digest, prompt, generation options, benchmark,
+full retrieval snapshot, presentation flags, and answer pipeline code.
+Checkpoints are replaced atomically after each answer. A mismatch fails before
+generation and leaves the previous answers intact; choose a new output file.
 
-For the notebook's current retrieval settings on the **same** tiny subset:
+**Historical files.** Retrieval reports without `snapshot_version` (including
+`retrieval_after_parser_integrated.json`) do not store formatted context and
+must be regenerated to a new file before `run_answers.py` can use them. Answer
+files without `run_config` cannot be resumed; preserve them and use a new
+output path. `check_answers.py` still reads historical answer files, falling
+back to `benchmark.json` when a file does not embed its benchmark.
 
-```bash
-python evaluation/run_beir_scifact.py --output evaluation/results/beir_scifact_20q_500d_ordered.json --rerank-model cross-encoder/ms-marco-MiniLM-L6-v2 --max-rerank-gap 8 --order-by-vector
-```
+**What `check_answers.py` checks.** Citation numbers, verbatim quotes in their
+cited passages (allowing PDF whitespace differences), numbers absent from cited
+passages, and the fixed abstention phrase. Numeric matching compares whole
+values: it preserves decimals, signs and percentage units (92 ≠ 192, 30 ≠ 30%)
+while accepting equivalent formats such as `1,000` / `1000`, `30.0%` / `30%`,
+and PDF spacing like `0 .126`. Evidence quotes cannot supply missing numbers for
+the answer body. These are review signals: calculations and unit conversions are
+not inferred, and the checks cannot verify semantic support, factual accuracy,
+or completeness. Each result records `claim_support_status: "not_evaluated"`.
 
-This downloads the [official BEIR SciFact dataset](https://github.com/beir-cellar/beir)
-and verifies its published MD5 checksum. It samples **20 claims** from the
-official 300-query test split (seed 42), includes every judged relevant article
-for those claims, and adds fixed random distractors for a **500-article**
-corpus. Each article's title and abstract form its indexed text. Duplicate
-titles receive an ID suffix in metadata so the repo's title-keyed ingestion
-can keep both articles.
+## Manual answer review
 
-The report in `evaluation/results/beir_scifact_20q_500d.json` gives document-level
-hit@1/5/10, recall@5/10, MRR@10, and nDCG@10 against BEIR's test qrels.
-Results at five papers are obtained from the first five **distinct** article
-IDs returned by the retriever. SciFact consists of scientific claims and
-article abstracts, with many biomedical topics. This is a small diagnostic
-subset; because the search corpus is reduced, its scores are **not comparable
-to published full-corpus BEIR scores**. It tests retrieval relevance, not
-answer accuracy or business usefulness.
-
-## Review generated answers
-
-The answer prompt and Ollama `llama3.2` call live in
-`notebooks/eda_workbook.ipynb`. `run_answers.py` uses that prompt and model
-with passage-specific citations.
-Start a local Ollama server and pull the model, then run:
-
-```bash
-ollama serve  # separate terminal
-ollama pull llama3.2
-python evaluation/run_answers.py
-python evaluation/check_answers.py
-```
-
-The answer runner resumes completed queries in its chosen output file. To test
-the notebook's current retrieval settings, pass `--retrieval
-evaluation/results/retrieval_ordered.json` and a new `--output` path. The full
-25-answer result in `results/answers_grounded.json` used an earlier passage
-order; the final ordering has a full retrieval test and a one-answer pilot,
-not a full answer-quality run.
-`check_answers.py` verifies citation numbers, literal quotes against the
-retrieved passages, and the notebook prompt's abstention phrase. It cannot
-verify claim support. For each answer, inspect the source passages and record:
+For a content review, compare every material claim with its cited passage and check all parts of the question:
 
 | Dimension | Pass condition |
 | --- | --- |
@@ -123,8 +149,46 @@ verify claim support. For each answer, inspect the source passages and record:
 Report claim accuracy as `supported material claims / all material claims`,
 completeness as `answered required facts / all required facts`, and the number
 of answers with a valid citation and direct quote. Do not treat a citation or
-quote by itself as proof of accuracy. The retrieval report does not supply
-these answer metrics. The first completed [manual review](results/answer_review.md)
-uses a full/partial/fail rubric for each answer and records the observed
-generation failures. `notebooks/evaluation.ipynb` provides a notebook view of
-both runs and the source passages.
+quote by itself as proof of accuracy.
+
+Open [`notebooks/answer_review.ipynb`](../notebooks/answer_review.ipynb) to see
+answers, required checklist points, short source excerpts, and expandable full
+passages. It runs citation, number, length, and paper-level retrieval checks
+without Ollama, model downloads, or LLM reviewer calls:
+
+```bash
+.venv/bin/python evaluation/manual_review.py \
+  --answers evaluation/results/answers_ai_three.json \
+  --output evaluation/results/manual_review_ai_three.json
+```
+
+The checklists in `answer_checklists.json` cover all 25 benchmark questions and
+are assistant-prepared, pending human approval. Source previews use word overlap
+and are navigation aids; inspect the full passages to establish support.
+
+The [original manual review](results/answer_review.md) records early failures.
+The [branch evaluation](results/branch_evaluation.md) compares the fresh
+`qwen2.5:7b` baseline, the updated notebook, and the parser follow-up: in the
+post-parser run, all 20 direct answers passed the mechanical source checks, but
+q01 omitted the Router's explicit stopping rule.
+[`notebooks/evaluation.ipynb`](../notebooks/evaluation.ipynb) displays the earlier
+runs and source passages. The [LLM-judge experiment is archived](archive/llm_judge/README.md);
+its ratings are not part of the active workflow.
+
+## Earlier configurations (history)
+
+These were the notebook default at the time and are kept for traceability.
+
+- **`qwen2.5:7b`, vector + reranker, plain-text prompt** (before this merge):
+  results in `answers_after_parser_integrated.json`,
+  `answer_checks_after_parser_integrated.json`, and
+  [`branch_evaluation.md`](results/branch_evaluation.md).
+- **Llama 3.1 8B, vector ordering + paper grouping, concise prompt**:
+  `results/prompt_grouped_concise.txt`, `results/grouped_concise_assessment.md`,
+  `answers_grouped_concise_full.json` (selected), `answers_grouped_compliance_full.json`
+  (rejected longer revision), and `answers_grouped_compliance_aborted.json`.
+  Average answer length decreased, but some required details and claim-level
+  citations were missing.
+- **Passage presentation pilot**: `run_answers.py --group-by-paper --selection-order`
+  on `retrieval_ordered_frozen.json` (q08, q21, q23); its output was not committed.
+- The full 25-answer `results/answers_grounded.json` used an earlier passage order.
