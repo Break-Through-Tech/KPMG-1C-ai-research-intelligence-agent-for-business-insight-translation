@@ -31,7 +31,7 @@ from retrieval import (
 
 OLLAMA_HOST = "http://127.0.0.1:11434"
 MODEL = "qwen2.5:7b"
-MODELS = ("qwen2.5:7b", "llama3.2", "gemini-1.5-flash")
+MODELS = ("llama3.2", "qwen2.5:7b", "gemini-1.5-flash")
 
 
 def available_evaluation_runs(root: Path = ROOT) -> list[str]:
@@ -173,9 +173,17 @@ def arxiv_context_chunks(question: str, chunks: list[RetrievedChunk]) -> list[Re
     if focus:
         terms = focus
     appearances = [set(map(search_word, WORDS.findall(chunk.text.lower()))) for chunk in chunks]
+    top_paper = chunks[0].paper_id
+    top_matches = [index for index, chunk in enumerate(chunks)
+                   if chunk.paper_id == top_paper and terms & appearances[index]]
+    other_matches = [index for index, chunk in enumerate(chunks)
+                     if chunk.paper_id != top_paper and terms & appearances[index]]
+    if (len(top_matches) >= 2 and top_matches[0] == 0
+            and (not other_matches or chunks[0].score - max(chunks[index].score for index in other_matches) >= .12)):
+        return [chunks[index] for index in top_matches[:3]]
     ranked = sorted(range(len(chunks)), key=lambda index: (
         -len(terms & appearances[index]), index))
-    chosen = {0, *ranked[:3]}
+    chosen = set(ranked[:3])
     return [chunk for index, chunk in enumerate(chunks) if index in chosen]
 
 
@@ -184,16 +192,22 @@ def arxiv_answer_prompt(question: str, context: str) -> str:
     return f"""Explain the research in plain English, using only the numbered passages below.
 Return a JSON object with exactly three paragraphs and 2 or 3 bullets. Each paragraph contains
 exactly two complete sentences, each roughly 15 to 35 words. Paragraph 1 directly answers the
-question; paragraph 2 explains supporting methods or findings; paragraph 3 reports another
-specific procedural step, result, number, or comparison stated in the cited passages.
+question; paragraph 2 explains the method or human review used to test it; paragraph 3 reports
+a directly related numerical finding or another procedure stated in the cited passages.
+Save numerical findings for paragraph 3 when possible. Stay on the exact property in the
+question: do not fill space with adjacent metrics just because the passage mentions them.
 Do not discuss limitations, future performance, guarantees, or the quality of the evidence.
 Bullets give the key takeaways. For each sentence and bullet, put the
 claim in "text" and one supporting passage number in "citation". Do not put [n] in the text;
 the application adds the citation at the end. Every claim must be supported by its cited passage.
+Each paragraph must add a new point; do not repeat a claim in another paragraph.
 Keep numbers and comparisons exactly as reported. If evidence supports only part of the answer,
 explain that part and identify what remains unverified. Do not invent results or business advice.
+Preserve qualifiers in the source, such as "-like", "estimated", or "preliminary".
 Do not infer outcomes or quality from a method description. An evaluation method
 measures or estimates a property; it does not ensure the property holds in future answers.
+Keep human reviewer agreement separate from the system's score; one does not calculate the other
+unless the cited passage explicitly says so.
 Avoid words such as "ensures", "guarantees", "proves", "fully automated", "comprehensive", and
 "subjective" unless the cited passage explicitly supports that exact claim.
 Use only passages that directly address the question, even if other retrieved papers are related.
@@ -224,7 +238,8 @@ def arxiv_answer_schema(chunks: list[RetrievedChunk]) -> dict:
 ARXIV_OVERCLAIM = re.compile(
     r"\b(?:ensur(?:e|es|ed)|guarantee(?:s|d)?|prov(?:e|es|ed)|perfect(?:ly)?|always|"
     r"without human intervention|future answers|all possible scenarios|limited by|"
-    r"may still|comprehensiveness|fully automated)\b", re.I,
+    r"may still|comprehensiveness|fully automated|not provided|not reported|"
+    r"not specified|no details|unclear)\b", re.I,
 )
 
 
@@ -234,14 +249,39 @@ def arxiv_source_sentence(chunk: RetrievedChunk, question: str, claim: str, used
     terms = {word for word in WORDS.findall((question + " " + claim).lower())
              if len(word) > 3 and word not in PAPER_SEARCH_STOPWORDS}
     candidates = [candidate for candidate in candidates
-                  if 9 <= len(candidate.split()) <= 40 and "http" not in candidate.lower()]
+                  if 9 <= len(candidate.split()) <= 40
+                  and candidate[0].isupper()
+                  and candidate.endswith((".", "!", "?"))
+                  and not re.search(r"https?://|\[[^]]+\]|\b(?:question|answer|statement|prompt):", candidate, re.I)
+                  and not re.match(r"(?:Given|Consider|Provide|Create|Do not)\b", candidate, re.I)]
     if not candidates:
         return " ".join(chunk.text.split())[:240].rsplit(" ", 1)[0]
     return max(candidates, key=lambda candidate: (
         candidate not in used,
+        not re.search(r"\b\w+-\s+\w+\b|\w+\([^)]*\)|\b(?:API\d+|https?://)", candidate),
         len(terms & set(WORDS.findall(candidate.lower()))),
         -abs(len(candidate.split()) - 22),
     ))
+
+
+def arxiv_claim_needs_quote(claim: str, source: str) -> bool:
+    """Flag clear overclaims and evaluative terms absent from the cited passage."""
+    if ARXIV_OVERCLAIM.search(claim):
+        return True
+    if re.search(r"\bscore\b", claim, re.I):
+        score_mentions = list(re.finditer(r"\bscore\b", source, re.I))
+        if not score_mentions or all(match.start() > len(source) - 100 for match in score_mentions):
+            return True
+    if (re.search(r"\bannotators?\b.*\bagree\w*\s+with\b", claim, re.I)
+            and re.search(r"\b(?:two|2) annotators? agreed\b", source, re.I)):
+        return True
+    if (re.search(r"\bscore\b.*\b(?:annotators?|reviewers?)\b|\b(?:annotators?|reviewers?)\b.*\bscore\b", claim, re.I)
+            and not re.search(r"\bscore\b.{0,100}\b(?:annotators?|reviewers?)\b|\b(?:annotators?|reviewers?)\b.{0,100}\bscore\b", source, re.I)):
+        return True
+    evaluative = {"accuracy", "effectiveness", "reliability"}
+    return any(re.search(rf"\b{term}\b", claim, re.I)
+               and not re.search(rf"\b{term}\b", source, re.I)
+               for term in evaluative)
 
 
 def render_arxiv_answer(raw: str, chunks: list[RetrievedChunk], question: str = "") -> str:
@@ -255,8 +295,9 @@ def render_arxiv_answer(raw: str, chunks: list[RetrievedChunk], question: str = 
     allowed = {chunk.rank for chunk in chunks}
     by_rank = {chunk.rank: chunk for chunk in chunks}
     used_quotes: set[str] = set()
+    seen_prose: set[str] = set()
 
-    def cited(item):
+    def cited(item, prose=False, allow_quote=True):
         if not isinstance(item, dict) or type(item.get("citation")) is not int or item["citation"] not in allowed:
             raise ValueError("The model cited an unknown passage.")
         value = item.get("text")
@@ -265,9 +306,17 @@ def render_arxiv_answer(raw: str, chunks: list[RetrievedChunk], question: str = 
         value = " ".join(value.split())
         if not value or len(re.split(r"(?<=[.!?])\s+(?=[A-Z])", value)) != 1:
             raise ValueError("Each summary item must contain one sentence.")
-        if ARXIV_OVERCLAIM.search(value):
-            quote = arxiv_source_sentence(by_rank[item["citation"]], question, value, used_quotes)
+        normalized = re.sub(r"\W+", " ", value.lower()).strip()
+        repeated = prose and normalized in seen_prose
+        if prose:
+            seen_prose.add(normalized)
+        chunk = by_rank[item["citation"]]
+        if repeated or arxiv_claim_needs_quote(value, chunk.text):
+            if not allow_quote:
+                return None
+            quote = arxiv_source_sentence(chunk, question, value, used_quotes)
             used_quotes.add(quote)
+            quote = re.sub(r"^[A-Z][a-z]+(?: [a-z]+)? (?=(?:To|We|For)\b)", "", quote)
             value = f"The cited passage states: “{quote.rstrip('.!?')}”"
         ending = value[-1] if value[-1] in ".!?" else "."
         if value[-1] in ".!?":
@@ -279,8 +328,20 @@ def render_arxiv_answer(raw: str, chunks: list[RetrievedChunk], question: str = 
         sentences = paragraph.get("sentences") if isinstance(paragraph, dict) else None
         if not isinstance(sentences, list) or len(sentences) != 2:
             raise ValueError("Each paragraph must have two sentences.")
-        prose.append(" ".join(cited(sentence) for sentence in sentences))
-    return "\n\n".join(prose) + "\n\n" + "\n".join(f"- {cited(bullet)}" for bullet in bullets)
+        rendered = []
+        quote_used = False
+        for sentence in sentences:
+            line = cited(sentence, prose=True, allow_quote=not quote_used)
+            if line:
+                rendered.append(line)
+                quote_used |= "The cited passage states:" in line
+        prose.append(" ".join(rendered))
+    takeaway_lines = [cited(bullet, allow_quote=False) for bullet in bullets]
+    takeaway_lines = [line for line in takeaway_lines if line]
+    if len(takeaway_lines) < 2:
+        takeaway_lines.extend(cited(bullet) for bullet in bullets
+                              if arxiv_claim_needs_quote(bullet["text"], by_rank[bullet["citation"]].text))
+    return "\n\n".join(prose) + "\n\n" + "\n".join(f"- {line}" for line in takeaway_lines[:3])
 
 
 def arxiv_answer_format_ok(answer: str) -> bool:
@@ -299,6 +360,22 @@ def arxiv_answer_format_ok(answer: str) -> bool:
     return all(cited_end.search(bullet) for bullet in bullets)
 
 
+def ollama_generate(model: str, prompt: str, schema: dict | None = None,
+                    num_predict: int = 550) -> str:
+    """Use one warm local model for both drafting and occasional targeted repair."""
+    payload = json.dumps({
+        "model": model, "prompt": prompt, "stream": False,
+        "options": {"temperature": 0, "seed": 42,
+                    "num_ctx": 4096 if schema is not None else 8192,
+                    "num_predict": num_predict},
+        **({"keep_alive": "30m", "format": schema} if schema is not None else {}),
+    }).encode("utf-8")
+    request = Request(OLLAMA_HOST + "/api/generate", data=payload,
+                      headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=180) as response:
+        return json.loads(response.read())["response"]
+
+
 def live_answer(
     retriever: ResearchRetriever, question: str, persona_context: str,
     k: int = 5, min_papers: int | None = None, collection_area: str | None = None,
@@ -309,7 +386,7 @@ def live_answer(
         raise ValueError("Select a supported live model.")
     query = reformat_prompt(question) if rewrite else question
     chunks = retriever.retrieve(
-        query, k=k, fetch_k=60, collection_area=collection_area,
+        query, k=k, fetch_k=30 if arxiv_style else 60, collection_area=collection_area,
         min_papers=min_papers if min_papers is not None else recommend_min_papers(question),
     )
     if not chunks:
@@ -337,17 +414,9 @@ def live_answer(
             response = client.models.generate_content(model=model, contents=prompt, config={"temperature": 0})
             answer = response.text
     else:
-        payload = json.dumps({
-            "model": model, "prompt": prompt, "stream": False,
-            "options": {"temperature": 0, "seed": 42,
-                        "num_ctx": 4096 if arxiv_style else 8192,
-                        "num_predict": 650 if arxiv_style else 550},
-            **({"keep_alive": "30m", "format": arxiv_answer_schema(chunks)} if arxiv_style else {}),
-        }).encode("utf-8")
-        request = Request(OLLAMA_HOST + "/api/generate", data=payload,
-                          headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=180) as response:
-            answer = json.loads(response.read())["response"]
+        answer = ollama_generate(model, prompt,
+                                 arxiv_answer_schema(chunks) if arxiv_style else None,
+                                 num_predict=650 if arxiv_style else 550)
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("The model returned no answer.")
     if arxiv_style:

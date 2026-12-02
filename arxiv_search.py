@@ -150,6 +150,7 @@ def pdf_passages(pdf: bytes, paper: Paper, max_pages: int = 25) -> list[Retrieve
         references = REFERENCES_HEADING.search(raw)
         if references:
             raw = raw[:references.start()]
+        raw = re.sub(r"(?<=[a-z])-\s*\n\s*(?=[a-z])", "", raw)
         text = " ".join(raw.split())
         words = text.split()
         if len(words) < 40 or looks_like_bibliography(text):

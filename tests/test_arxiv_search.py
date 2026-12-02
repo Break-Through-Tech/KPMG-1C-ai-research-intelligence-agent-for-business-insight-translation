@@ -166,6 +166,26 @@ def test_arxiv_context_prefers_question_specific_passages():
     assert [chunk.rank for chunk in selected] == [1, 2, 4]
 
 
+def test_arxiv_context_keeps_dominant_paper_or_skips_unrelated_top_hit():
+    def chunk(rank, score, paper, text):
+        return RetrievedChunk(rank, score, text, paper, paper, "Abstract",
+                              f"https://arxiv.org/abs/{paper}")
+    faithfulness = [
+        chunk(1, 1.0, "A", "The answer faithfulness method extracts statements."),
+        chunk(2, .99, "A", "Human reviewers compare answer faithfulness."),
+        chunk(3, .91, "B", "Retrieval augmented generation chunking."),
+        chunk(4, .85, "C", "A second study examines answer faithfulness."),
+    ]
+    assert [row.rank for row in app.arxiv_context_chunks("How is answer faithfulness tested?", faithfulness)] == [1, 2]
+    geodesics = [
+        chunk(1, .99, "A", "Complex curves on a graph are studied."),
+        chunk(2, .98, "B", "Geodesic curves on parametric surfaces are computed."),
+        chunk(3, .97, "C", "Geodesic networks reconstruct surfaces."),
+        chunk(4, .96, "D", "A geodesic distance field on curved surfaces is computed."),
+    ]
+    assert [row.rank for row in app.arxiv_context_chunks("How are geodesics computed on curved surfaces?", geodesics)] == [2, 3, 4]
+
+
 def test_arxiv_overclaim_is_replaced_with_literal_source_sentence():
     chunk = RetrievedChunk(1, .9,
                            "To estimate faithfulness, we first use an LLM to extract a set of statements from the answer. "
@@ -183,6 +203,18 @@ def test_arxiv_overclaim_is_replaced_with_literal_source_sentence():
     assert "ensures" not in answer and "guarantees" not in answer
     assert "To estimate faithfulness" in answer
     assert app.arxiv_answer_format_ok(answer)
+    assert app.arxiv_claim_needs_quote("The score proves accuracy.", chunk.text)
+    assert answer.count("The LLM extracts statements from the answer") == 1
+    reviewer_source = "For faithfulness, the two annotators agreed in around 95% of cases."
+    assert app.arxiv_claim_needs_quote(
+        "The faithfulness score is calculated from annotator agreement.", reviewer_source)
+    assert app.arxiv_claim_needs_quote(
+        "The annotators agreed with the model's faithfulness judgments.", reviewer_source)
+    assert app.arxiv_claim_needs_quote(
+        "The exact details are not provided in the paper.", chunk.text)
+    assert app.arxiv_claim_needs_quote(
+        "The final score was calculated from these statements.",
+        "The method extracts statements and verifies them. The final score,")
 
 
 def test_live_server_uses_arxiv_retriever(monkeypatch):

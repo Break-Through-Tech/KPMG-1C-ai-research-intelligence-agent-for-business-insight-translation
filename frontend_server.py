@@ -20,7 +20,7 @@ import app
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
-LIVE_RESULT_VERSION = 7
+LIVE_RESULT_VERSION = 15
 
 
 def bootstrap():
@@ -105,7 +105,7 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
         question = payload.get("question")
         if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2000:
             raise ValueError("Enter a research question of 1–2,000 characters.")
-        model = payload.get("model", app.MODEL)
+        model = payload.get("model", "llama3.2" if arxiv_live else app.MODEL)
         if model not in [m for m in app.MODELS if not m.startswith("gemini-")]:
             raise ValueError("Choose a supported local model.")
         cache_path = (result_cache_file(result_cache, question.strip(), model, persona_key)
