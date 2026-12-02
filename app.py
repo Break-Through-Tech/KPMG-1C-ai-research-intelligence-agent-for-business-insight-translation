@@ -8,6 +8,7 @@ import json
 import hashlib
 import math
 import os
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -17,7 +18,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "notebooks"))
 
-from answer_validation import ABSTENTION, NONANSWER, answer_issues, attach_evidence, paper_search_answer
+from answer_validation import ABSTENTION, NONANSWER, PAPER_SEARCH_STOPWORDS, WORDS, answer_issues, attach_evidence, paper_search_answer, search_word
 from business_translator import (
     KPMG_COLLECTION_AREAS, format_structured_business_insight,
     export_executive_brief_markdown, infer_collection_area, recommend_min_papers, reformat_prompt,
@@ -152,26 +153,150 @@ def arxiv_source_overview(chunks: list[RetrievedChunk], question: str) -> str:
     if not selected:
         return ABSTENTION
     papers = ", ".join(f"{chunk.title} [{chunk.rank}]" for chunk in selected)
-    body = (f"I found papers that may help: {papers}. "
-            "The retrieved passages do not establish a more specific answer yet; "
-            "open the cited sources to check their findings.")
+    refs = " ".join(f"[{chunk.rank}]" for chunk in selected)
+    bullets = "\n".join(f"- {chunk.title} [{chunk.rank}]" for chunk in selected)
+    body = (f"I found papers that may help with your question: {papers}.\n\n"
+            f"The retrieved passages show what these papers cover, but they do not establish a more specific answer yet {refs}.\n\n"
+            f"Read the cited passages before drawing a conclusion from these possible matches {refs}.\n\n"
+            f"{bullets}")
     return attach_evidence(body, chunks, question)
 
 
+def arxiv_context_chunks(question: str, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Keep passages containing the question's distinguishing terms in the model prompt."""
+    if len(chunks) <= 3:
+        return chunks
+    terms = {search_word(word) for word in WORDS.findall(question.lower())
+             if len(word) > 3 and word not in PAPER_SEARCH_STOPWORDS}
+    focus = terms - {"answer", "retrieval", "augmented", "generation", "rag", "llm",
+                     "model", "research", "study", "system"}
+    if focus:
+        terms = focus
+    appearances = [set(map(search_word, WORDS.findall(chunk.text.lower()))) for chunk in chunks]
+    ranked = sorted(range(len(chunks)), key=lambda index: (
+        -len(terms & appearances[index]), index))
+    chosen = {0, *ranked[:3]}
+    return [chunk for index, chunk in enumerate(chunks) if index in chosen]
+
+
 def arxiv_answer_prompt(question: str, context: str) -> str:
-    """Ask for a short explanation, including partial findings when evidence is limited."""
-    return f"""Explain the research to a reader who is new to this topic. Use only the numbered passages below.
-Answer the question in 2 to 4 short, natural sentences. Explain what the papers found in your own words.
-Put a passage citation like [1] after every factual claim. Keep numbers and comparisons exactly as reported.
-If the passages support only part of the answer, explain that part and say what remains unverified.
-Do not say no papers were found when passages are provided. Do not invent a result, a business outcome, or a citation.
-Do not include a bibliography or an Evidence section.
+    """Ask for source-grounded sentences; code assembles the requested layout."""
+    return f"""Explain the research in plain English, using only the numbered passages below.
+Return a JSON object with exactly three paragraphs and 2 or 3 bullets. Each paragraph contains
+exactly two complete sentences, each roughly 15 to 35 words. Paragraph 1 directly answers the
+question; paragraph 2 explains supporting methods or findings; paragraph 3 reports another
+specific procedural step, result, number, or comparison stated in the cited passages.
+Do not discuss limitations, future performance, guarantees, or the quality of the evidence.
+Bullets give the key takeaways. For each sentence and bullet, put the
+claim in "text" and one supporting passage number in "citation". Do not put [n] in the text;
+the application adds the citation at the end. Every claim must be supported by its cited passage.
+Keep numbers and comparisons exactly as reported. If evidence supports only part of the answer,
+explain that part and identify what remains unverified. Do not invent results or business advice.
+Do not infer outcomes or quality from a method description. An evaluation method
+measures or estimates a property; it does not ensure the property holds in future answers.
+Avoid words such as "ensures", "guarantees", "proves", "fully automated", "comprehensive", and
+"subjective" unless the cited passage explicitly supports that exact claim.
+Use only passages that directly address the question, even if other retrieved papers are related.
+Do not merely list paper titles when the passages describe a method or finding.
 
 Question: {question}
 
 Passages:
 {context}
 """
+
+
+def arxiv_answer_schema(chunks: list[RetrievedChunk]) -> dict:
+    sentence = {"type": "object", "properties": {
+        "text": {"type": "string"},
+        "citation": {"type": "integer", "enum": [chunk.rank for chunk in chunks]},
+    }, "required": ["text", "citation"], "additionalProperties": False}
+    return {"type": "object", "properties": {
+        "paragraphs": {"type": "array", "minItems": 3, "maxItems": 3, "items": {
+            "type": "object", "properties": {
+                "sentences": {"type": "array", "minItems": 2, "maxItems": 2, "items": sentence},
+            }, "required": ["sentences"], "additionalProperties": False,
+        }},
+        "bullets": {"type": "array", "minItems": 2, "maxItems": 3, "items": sentence},
+    }, "required": ["paragraphs", "bullets"], "additionalProperties": False}
+
+
+ARXIV_OVERCLAIM = re.compile(
+    r"\b(?:ensur(?:e|es|ed)|guarantee(?:s|d)?|prov(?:e|es|ed)|perfect(?:ly)?|always|"
+    r"without human intervention|future answers|all possible scenarios|limited by|"
+    r"may still|comprehensiveness|fully automated)\b", re.I,
+)
+
+
+def arxiv_source_sentence(chunk: RetrievedChunk, question: str, claim: str, used: set[str]) -> str:
+    """Quote a complete passage sentence when generated prose makes an overclaim."""
+    candidates = re.split(r"(?<=[.!?])\s+(?=[A-Z])", " ".join(chunk.text.split()))
+    terms = {word for word in WORDS.findall((question + " " + claim).lower())
+             if len(word) > 3 and word not in PAPER_SEARCH_STOPWORDS}
+    candidates = [candidate for candidate in candidates
+                  if 9 <= len(candidate.split()) <= 40 and "http" not in candidate.lower()]
+    if not candidates:
+        return " ".join(chunk.text.split())[:240].rsplit(" ", 1)[0]
+    return max(candidates, key=lambda candidate: (
+        candidate not in used,
+        len(terms & set(WORDS.findall(candidate.lower()))),
+        -abs(len(candidate.split()) - 22),
+    ))
+
+
+def render_arxiv_answer(raw: str, chunks: list[RetrievedChunk], question: str = "") -> str:
+    """Put citations at sentence ends and replace unsupported certainty with source text."""
+    structured = json.loads(raw)
+    if not isinstance(structured, dict):
+        raise ValueError("The model did not return a structured summary.")
+    paragraphs, bullets = structured.get("paragraphs"), structured.get("bullets")
+    if not isinstance(paragraphs, list) or len(paragraphs) != 3 or not isinstance(bullets, list) or not 2 <= len(bullets) <= 3:
+        raise ValueError("The model omitted a paragraph or takeaway.")
+    allowed = {chunk.rank for chunk in chunks}
+    by_rank = {chunk.rank: chunk for chunk in chunks}
+    used_quotes: set[str] = set()
+
+    def cited(item):
+        if not isinstance(item, dict) or type(item.get("citation")) is not int or item["citation"] not in allowed:
+            raise ValueError("The model cited an unknown passage.")
+        value = item.get("text")
+        if not isinstance(value, str) or re.search(r"\[\d+\]", value):
+            raise ValueError("The model returned malformed sentence text.")
+        value = " ".join(value.split())
+        if not value or len(re.split(r"(?<=[.!?])\s+(?=[A-Z])", value)) != 1:
+            raise ValueError("Each summary item must contain one sentence.")
+        if ARXIV_OVERCLAIM.search(value):
+            quote = arxiv_source_sentence(by_rank[item["citation"]], question, value, used_quotes)
+            used_quotes.add(quote)
+            value = f"The cited passage states: “{quote.rstrip('.!?')}”"
+        ending = value[-1] if value[-1] in ".!?" else "."
+        if value[-1] in ".!?":
+            value = value[:-1].rstrip()
+        return f"{value} [{item['citation']}]{ending}"
+
+    prose = []
+    for paragraph in paragraphs:
+        sentences = paragraph.get("sentences") if isinstance(paragraph, dict) else None
+        if not isinstance(sentences, list) or len(sentences) != 2:
+            raise ValueError("Each paragraph must have two sentences.")
+        prose.append(" ".join(cited(sentence) for sentence in sentences))
+    return "\n\n".join(prose) + "\n\n" + "\n".join(f"- {cited(bullet)}" for bullet in bullets)
+
+
+def arxiv_answer_format_ok(answer: str) -> bool:
+    """Require three cited paragraphs and cited bullets before showing a live summary."""
+    body = re.split(r"\n\s*Evidence\s*:", answer, maxsplit=1, flags=re.I)[0].strip()
+    blocks = [block.strip() for block in re.split(r"\n\s*\n", body) if block.strip()]
+    paragraphs = [block for block in blocks if not block.startswith("- ")]
+    bullets = [line.strip() for line in body.splitlines() if line.strip().startswith("- ")]
+    if len(paragraphs) != 3 or len(bullets) < 2:
+        return False
+    cited_end = re.compile(r"\[\d+\]\s*[.!?]?$", re.I)
+    for paragraph in paragraphs:
+        sentences = re.split(r"(?<=[.!?])\s+(?!\[\d+\])", paragraph)
+        if not all(cited_end.search(sentence.strip()) for sentence in sentences if re.search(r"[A-Za-z]", sentence)):
+            return False
+    return all(cited_end.search(bullet) for bullet in bullets)
 
 
 def live_answer(
@@ -194,8 +319,9 @@ def live_answer(
                 else paper_search_answer(chunks, question)), chunks
     from evaluation.run_answers import notebook_prompt
 
-    context = (retriever.format_focused_context(question, chunks)
-               if needs_focused_context(question) else retriever.format_context(chunks))
+    context_chunks = arxiv_context_chunks(question, chunks) if arxiv_style else chunks
+    context = (retriever.format_focused_context(question, context_chunks)
+               if needs_focused_context(question) else retriever.format_context(context_chunks))
     prompt = (arxiv_answer_prompt(question, context) if arxiv_style else
               notebook_prompt().format(question=question, context=context))
     if model.startswith("gemini-"):
@@ -215,8 +341,8 @@ def live_answer(
             "model": model, "prompt": prompt, "stream": False,
             "options": {"temperature": 0, "seed": 42,
                         "num_ctx": 4096 if arxiv_style else 8192,
-                        "num_predict": 280 if arxiv_style else 550},
-            **({"keep_alive": "30m"} if arxiv_style else {}),
+                        "num_predict": 650 if arxiv_style else 550},
+            **({"keep_alive": "30m", "format": arxiv_answer_schema(chunks)} if arxiv_style else {}),
         }).encode("utf-8")
         request = Request(OLLAMA_HOST + "/api/generate", data=payload,
                           headers={"Content-Type": "application/json"})
@@ -224,9 +350,16 @@ def live_answer(
             answer = json.loads(response.read())["response"]
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("The model returned no answer.")
-    if arxiv_style and (NONANSWER.search(answer) or answer.strip() == ABSTENTION):
-        return arxiv_source_overview(chunks, question), chunks
+    if arxiv_style:
+        try:
+            answer = render_arxiv_answer(answer, chunks, question)
+        except (ValueError, TypeError, KeyError):
+            return arxiv_source_overview(chunks, question), chunks
+        if NONANSWER.search(answer):
+            return arxiv_source_overview(chunks, question), chunks
     checked = attach_evidence(answer, chunks, question)
+    if arxiv_style and (answer_issues(checked, chunks) or not arxiv_answer_format_ok(checked)):
+        return arxiv_source_overview(chunks, question), chunks
     if answer_issues(checked, chunks):
         matches = (arxiv_source_overview(chunks, question) if arxiv_style
                    else paper_search_answer(chunks, question))

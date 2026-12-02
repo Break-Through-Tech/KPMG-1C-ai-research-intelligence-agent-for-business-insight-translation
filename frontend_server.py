@@ -20,7 +20,7 @@ import app
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
-LIVE_RESULT_VERSION = 2
+LIVE_RESULT_VERSION = 7
 
 
 def bootstrap():
