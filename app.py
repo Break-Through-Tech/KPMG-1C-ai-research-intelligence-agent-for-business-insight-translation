@@ -9,6 +9,7 @@ import hashlib
 import math
 import os
 import sys
+from functools import lru_cache
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
@@ -135,6 +136,7 @@ def load_live_retriever(root: Path = ROOT) -> ResearchRetriever:
     return retriever
 
 
+@lru_cache(maxsize=1)
 def load_arxiv_retriever():
     """Search arXiv on demand instead of using the five-paper evaluation index."""
     from arxiv_search import ArxivRetriever

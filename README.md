@@ -71,7 +71,7 @@ For a quick demo using the **five committed PDFs**, scroll to **“Run the resea
 
 For local answers, [install Ollama](https://ollama.com/) and start the Ollama app (or run `ollama serve` in a separate terminal). Then run `ollama pull qwen2.5:7b` before calling `ask_llm(question)` in the notebook. The smaller `llama3.2` model can still be selected with `ask_llm(question, model="llama3.2")`, but it had more citation and content errors in this test. To use the optional Gemini provider, run `python -m pip install -r notebooks/requirements-gemini.txt` from the repository root, set `GEMINI_API_KEY` in your environment or a local root `.env`, and call `ask_llm(question, provider="google")`. Keep API keys out of Git.
 
-To ask a new question across arXiv, keep Ollama running and start the browser chat with `python frontend_server.py --port 8765 --arxiv`, then open `http://127.0.0.1:8765`. Each question searches arXiv's catalog, reads passages from up to three top matching PDFs, and asks local Qwen for a cited answer. It searches on demand rather than indexing every arXiv paper. The separate five-paper evaluation path is still available with `--live-root .`; running without either flag shows example answers only. See the [frontend guide](frontend/README.md).
+To ask a new question across arXiv, keep Ollama running and start the browser chat with `python frontend_server.py --port 8765 --arxiv`, then open `http://127.0.0.1:8765`. Each question searches arXiv's catalog, reads passages from up to two top matching PDFs, and asks local Qwen for a short cited explanation. It searches on demand rather than indexing every arXiv paper. Recent searches and answers are cached locally for a day; **Save** keeps a brief in this browser on this device, and **Export** downloads Markdown. The separate five-paper evaluation path is still available with `--live-root .`; running without either flag shows example answers only. See the [frontend guide](frontend/README.md).
 
 ### Share a saved demo with GitHub Pages
 
@@ -100,6 +100,10 @@ The original questions and labels were drafted by Codex and checked against the 
 This subset comes from BEIR's official SciFact test split: 20 claims searched against 500 selected article titles and abstracts, including their labeled relevant articles.
 
 The relevant article ranked first for **18/20** claims (90%) and appeared in the top five for **20/20** (100%). MRR@10 was **0.950** and nDCG@10 was **0.963**. This tests retrieval only. The reduced corpus makes it easier than the full BEIR benchmark, so these scores cannot be compared with published full-corpus results. See the [saved SciFact run](evaluation/results/beir_scifact_after_integration.json).
+
+### Business insight audit
+
+Raghul's previously unmerged offline audit has been adapted to the current translator and rerun on an older saved llama3.2 answer set. Of 23 answerable questions, **5** cleared the checks for a proposed business action; **15 of 25** outputs kept technical text but needed review before business use. The two labeled unsupported questions were correctly refused. These are scripted checks, not KPMG user testing or live arXiv results. See the [audit notes](docs/USER_TESTING_AND_BUSINESS_EVALUATION.md) and [per-question results](evaluation/results/business_insight_persona_eval.json).
 
 For the exact commands, result files, question-by-question review, and limitations, see [evaluation/README.md](evaluation/README.md) and [evaluation/results/branch_evaluation.md](evaluation/results/branch_evaluation.md). From the repository root, run the existing tests with:
 

@@ -52,7 +52,7 @@ On Windows PowerShell:
 
 Leave that terminal open and visit **http://127.0.0.1:8765** in your browser. **Ask arXiv** should be selected. Try: “How do recent papers evaluate the faithfulness of retrieval-augmented generation answers?” Open a cited source to see the passage the answer used. You can also switch to **Examples** to see the recorded five-paper answers.
 
-The first live question can be slow because the app searches arXiv and reads PDFs. Search is on demand across arXiv's catalog; the app does not download or index all of arXiv. The five-paper and tiny BEIR scores in the README do not measure this live search path.
+The first live question can take a couple of minutes because the app searches arXiv, reads PDFs, and loads the local model. The screen shows elapsed time. Recent searches and answers are cached locally for one day, so repeating the same question with the same model and review perspective is usually much faster. Use **Save** to keep a brief in this browser across restarts, or **Export** to download Markdown. Search is on demand across arXiv's catalog; the app does not download or index all of arXiv. The five-paper and tiny BEIR scores in the README do not measure this live search path.
 
 ## If something does not start
 

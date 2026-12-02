@@ -75,6 +75,22 @@ def test_retriever_returns_citable_arxiv_passages(monkeypatch, tmp_path):
     assert "[1]" in retriever.format_context(chunks)
 
 
+def test_pdf_passages_stop_at_references_even_mid_page(monkeypatch):
+    class Page:
+        def __init__(self, text): self.text = text
+        def extract_text(self): return self.text
+    body = "Finding evidence for geodesics on curved surfaces requires a numerical method. " * 7
+    reference = "\nReferences\n[1] Author, A. Geodesics. Journal 2020. " * 10
+    class Reader:
+        pages = [Page(body + reference), Page(reference)]
+    monkeypatch.setattr(arxiv_search, "PdfReader", lambda _: Reader())
+    paper = arxiv_search.Paper("2401.12345", "Geodesic Methods", "", [], "", [])
+    chunks = arxiv_search.pdf_passages(b"unused", paper)
+    assert chunks
+    assert all("Author, A." not in chunk.text for chunk in chunks)
+    assert all(chunk.section == "Page 1" for chunk in chunks)
+
+
 def test_live_arxiv_turns_model_refusal_into_cited_source_overview(monkeypatch):
     chunk = RetrievedChunk(1, .8, "Retrieval supplies evidence for factual answers in the tested system.",
                            "2401.12345", "Retrieval for Factual Answers", "Abstract",

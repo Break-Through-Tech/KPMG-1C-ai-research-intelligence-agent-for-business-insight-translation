@@ -31,6 +31,7 @@ STOPWORDS = {"about", "after", "among", "and", "are", "can", "could", "does", "f
              "have", "how", "improve", "into", "many", "much", "papers", "research", "results", "study",
              "that", "the", "their", "these", "this", "those", "using", "was", "were", "what",
              "when", "where", "which", "with", "would"}
+REFERENCES_HEADING = re.compile(r"(?im)^\s*(?:\d+(?:\.\d+)?\s+)?(?:references|bibliography)\s*$")
 _request_lock = threading.Lock()
 _last_request = 0.0
 
@@ -145,13 +146,21 @@ def pdf_passages(pdf: bytes, paper: Paper, max_pages: int = 25) -> list[Retrieve
     reader = PdfReader(BytesIO(pdf))
     passages = []
     for page_no, page in enumerate(reader.pages[:max_pages], 1):
-        text = " ".join((page.extract_text() or "").split())
+        raw = page.extract_text() or ""
+        references = REFERENCES_HEADING.search(raw)
+        if references:
+            raw = raw[:references.start()]
+        text = " ".join(raw.split())
         words = text.split()
         if len(words) < 40 or looks_like_bibliography(text):
+            if references:
+                break
             continue
         for start in range(0, len(words), 210):
             chunk = " ".join(words[start:start + 260])
             if len(chunk.split()) < 35:
+                continue
+            if looks_like_bibliography(chunk):
                 continue
             passages.append(RetrievedChunk(
                 rank=0, score=0.0, text=chunk, paper_id=paper.paper_id,
@@ -161,6 +170,8 @@ def pdf_passages(pdf: bytes, paper: Paper, max_pages: int = 25) -> list[Retrieve
                 authors=paper.authors, published=paper.published,
                 categories=paper.categories,
             ))
+        if references:
+            break
     return passages
 
 
