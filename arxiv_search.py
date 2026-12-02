@@ -4,8 +4,10 @@ Search the arXiv catalog for each question, read a few matching PDFs, then
 return citable passages. This is separate from the five-paper evaluation index.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import hashlib
 from io import BytesIO
+import json
 import math
 from pathlib import Path
 import re
@@ -101,19 +103,41 @@ def parse_feed(xml: bytes) -> list[Paper]:
     return papers
 
 
-def search_arxiv(question: str, max_results: int = 20) -> list[Paper]:
+def search_arxiv(question: str, max_results: int = 20, cache: Path | None = None) -> list[Paper]:
     """Use arXiv relevance search; broaden once if the precise query is empty."""
     if not 1 <= max_results <= 50:
         raise ValueError("Choose 1–50 search results.")
     expressions = list(dict.fromkeys((search_expression(question), search_expression(question, True))))
+    cache_path = None
+    if cache is not None:
+        key = hashlib.sha256(json.dumps([expressions, max_results]).encode()).hexdigest()
+        cache_path = Path(cache) / "search" / f"{key}.json"
+        try:
+            saved = json.loads(cache_path.read_text(encoding="utf-8"))
+            if time.time() - saved["saved_at"] < 24 * 60 * 60:
+                papers = [Paper(**row) for row in saved["papers"]]
+                if all(ARXIV_ID.fullmatch(paper.paper_id) for paper in papers):
+                    return papers
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+    papers = []
     for expression in expressions:
         query = urlencode({"search_query": expression, "start": 0,
                            "max_results": max_results, "sortBy": "relevance",
                            "sortOrder": "descending"})
         papers = parse_feed(request_bytes(f"{ARXIV_API}?{query}", 2_000_000))
         if papers:
-            return papers
-    return []
+            break
+    if cache_path is not None:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"saved_at": time.time(), "papers": [asdict(p) for p in papers]}),
+                                 encoding="utf-8")
+            temporary.replace(cache_path)
+        except OSError:
+            pass  # Search results still work if the local cache is read-only.
+    return papers
 
 
 def pdf_passages(pdf: bytes, paper: Paper, max_pages: int = 25) -> list[RetrievedChunk]:
@@ -151,7 +175,7 @@ def relevance(question: str, chunk: RetrievedChunk) -> float:
 class ArxivRetriever:
     """Small per-question passage set from the whole searchable arXiv catalog."""
 
-    def __init__(self, cache: Path, max_results: int = 20, pdf_papers: int = 3):
+    def __init__(self, cache: Path, max_results: int = 20, pdf_papers: int = 2):
         self.cache = Path(cache)
         self.max_results = max_results
         self.pdf_papers = pdf_papers
@@ -173,7 +197,7 @@ class ArxivRetriever:
                  **_ignored) -> list[RetrievedChunk]:
         if not query.strip():
             raise ValueError("Query is empty.")
-        papers = search_arxiv(query, self.max_results)
+        papers = search_arxiv(query, self.max_results, self.cache)
         candidates = [RetrievedChunk(
             rank=0, score=0.0, text=paper.summary, paper_id=paper.paper_id,
             title=paper.title, section="Abstract",

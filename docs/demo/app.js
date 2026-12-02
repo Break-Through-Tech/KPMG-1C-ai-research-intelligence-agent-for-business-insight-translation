@@ -67,7 +67,7 @@ const state = {
 };
 let saved = [];
 try {
-  const stored = JSON.parse(sessionStorage.getItem("kpmg-briefs") || "[]");
+  const stored = JSON.parse(localStorage.getItem("kpmg-briefs") || sessionStorage.getItem("kpmg-briefs") || "[]");
   if (Array.isArray(stored))
     saved = stored.filter(
       (x) =>
@@ -77,6 +77,8 @@ try {
         Array.isArray(x.sources) &&
         typeof x.markdown === "string",
     );
+  if (saved.length && !localStorage.getItem("kpmg-briefs"))
+    localStorage.setItem("kpmg-briefs", JSON.stringify(saved));
 } catch {
   /* Storage is optional; the workspace still works. */
 }
@@ -340,7 +342,7 @@ function navigate(hash) {
 }
 function persistSaved() {
   try {
-    sessionStorage.setItem("kpmg-briefs", JSON.stringify(saved));
+    localStorage.setItem("kpmg-briefs", JSON.stringify(saved));
     return true;
   } catch {
     toast("Browser storage is unavailable. Export the brief to keep a copy.");
@@ -404,7 +406,7 @@ document.addEventListener("click", (event) => {
     saved.unshift(r);
     const stored = persistSaved();
     updateCounts();
-    if (stored) toast("Brief saved for this browser tab.");
+    if (stored) toast("Brief saved on this device.");
   } else if (action === "remove") {
     saved.splice(Number(button.dataset.index), 1);
     persistSaved();

@@ -97,6 +97,23 @@ def test_live_adapter_uses_existing_pipeline_and_releases_lock(monkeypatch, tmp_
     assert not lock.locked()
 
 
+def test_live_arxiv_result_is_saved_and_reused(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(frontend.app, "load_arxiv_retriever", lambda: object())
+    def answer(*args, **kwargs):
+        calls.append(1)
+        return (frontend.app.ABSTENTION, []), None
+    monkeypatch.setattr(frontend.app, "try_live_answer", answer)
+    payload = {"mode": "live", "question": "What does this paper show?"}
+    first = frontend.make_insight(payload, live_lock=threading.Lock(), arxiv_live=True,
+                                  result_cache=tmp_path)
+    second = frontend.make_insight(payload, live_lock=threading.Lock(), arxiv_live=True,
+                                   result_cache=tmp_path)
+    assert first == second
+    assert len(calls) == 1
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
 @pytest.fixture
 def http_server():
     server = frontend.FrontendServer(("127.0.0.1", 0))

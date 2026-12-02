@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "notebooks"))
 
-from answer_validation import ABSTENTION, answer_issues, attach_evidence, paper_search_answer
+from answer_validation import ABSTENTION, NONANSWER, answer_issues, attach_evidence, paper_search_answer
 from business_translator import (
     KPMG_COLLECTION_AREAS, format_structured_business_insight,
     export_executive_brief_markdown, infer_collection_area, recommend_min_papers, reformat_prompt,
@@ -142,10 +142,40 @@ def load_arxiv_retriever():
     return ArxivRetriever(ROOT / ".evaluation_cache" / "arxiv")
 
 
+def arxiv_source_overview(chunks: list[RetrievedChunk], question: str) -> str:
+    """Give a readable, cited fallback when retrieved passages cannot support an answer."""
+    first_by_paper = list(dict((chunk.paper_id, chunk) for chunk in reversed(chunks)).values())
+    first_by_paper.sort(key=lambda chunk: chunk.rank)
+    selected = first_by_paper[:3]
+    if not selected:
+        return ABSTENTION
+    papers = ", ".join(f"{chunk.title} [{chunk.rank}]" for chunk in selected)
+    body = (f"I found papers that may help: {papers}. "
+            "The retrieved passages do not establish a more specific answer yet; "
+            "open the cited sources to check their findings.")
+    return attach_evidence(body, chunks, question)
+
+
+def arxiv_answer_prompt(question: str, context: str) -> str:
+    """Ask for a short explanation, including partial findings when evidence is limited."""
+    return f"""Explain the research to a reader who is new to this topic. Use only the numbered passages below.
+Answer the question in 2 to 4 short, natural sentences. Explain what the papers found in your own words.
+Put a passage citation like [1] after every factual claim. Keep numbers and comparisons exactly as reported.
+If the passages support only part of the answer, explain that part and say what remains unverified.
+Do not say no papers were found when passages are provided. Do not invent a result, a business outcome, or a citation.
+Do not include a bibliography or an Evidence section.
+
+Question: {question}
+
+Passages:
+{context}
+"""
+
+
 def live_answer(
     retriever: ResearchRetriever, question: str, persona_context: str,
     k: int = 5, min_papers: int | None = None, collection_area: str | None = None,
-    rewrite: bool = False, model: str = MODEL,
+    rewrite: bool = False, model: str = MODEL, arxiv_style: bool = False,
 ) -> tuple[str, list[RetrievedChunk]]:
     """Retrieve with synthesis reservations, generate via the chosen model, and attach quotes."""
     if model not in MODELS:
@@ -158,12 +188,14 @@ def live_answer(
     if not chunks:
         return ABSTENTION, []
     if asks_which_papers(question):
-        return paper_search_answer(chunks, question), chunks
+        return (arxiv_source_overview(chunks, question) if arxiv_style
+                else paper_search_answer(chunks, question)), chunks
     from evaluation.run_answers import notebook_prompt
 
     context = (retriever.format_focused_context(question, chunks)
                if needs_focused_context(question) else retriever.format_context(chunks))
-    prompt = notebook_prompt().format(question=question, context=context)
+    prompt = (arxiv_answer_prompt(question, context) if arxiv_style else
+              notebook_prompt().format(question=question, context=context))
     if model.startswith("gemini-"):
         # Match the notebook's optional provider; no cloud dependency in offline mode.
         from dotenv import load_dotenv
@@ -179,7 +211,10 @@ def live_answer(
     else:
         payload = json.dumps({
             "model": model, "prompt": prompt, "stream": False,
-            "options": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 550},
+            "options": {"temperature": 0, "seed": 42,
+                        "num_ctx": 4096 if arxiv_style else 8192,
+                        "num_predict": 280 if arxiv_style else 550},
+            **({"keep_alive": "30m"} if arxiv_style else {}),
         }).encode("utf-8")
         request = Request(OLLAMA_HOST + "/api/generate", data=payload,
                           headers={"Content-Type": "application/json"})
@@ -187,9 +222,12 @@ def live_answer(
             answer = json.loads(response.read())["response"]
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("The model returned no answer.")
+    if arxiv_style and (NONANSWER.search(answer) or answer.strip() == ABSTENTION):
+        return arxiv_source_overview(chunks, question), chunks
     checked = attach_evidence(answer, chunks, question)
     if answer_issues(checked, chunks):
-        matches = paper_search_answer(chunks, question)
+        matches = (arxiv_source_overview(chunks, question) if arxiv_style
+                   else paper_search_answer(chunks, question))
         return (("I could not verify a cited answer. Here are source matches to inspect:\n\n" + matches)
                 if matches != ABSTENTION else ABSTENTION), chunks
     return checked, chunks
