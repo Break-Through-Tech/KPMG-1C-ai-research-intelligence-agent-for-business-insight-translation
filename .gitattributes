@@ -1,0 +1,2 @@
+# Archived evaluations are checked by byte hash; preserve their original newlines.
+evaluation/archive/** -text

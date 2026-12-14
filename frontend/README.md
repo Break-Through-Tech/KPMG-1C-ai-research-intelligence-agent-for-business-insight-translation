@@ -17,11 +17,12 @@ For a shareable, saved-results preview, build the [GitHub Pages files](../docs/d
 
 ## Ask arXiv with the local model
 
-Start Ollama in one terminal and make sure the evaluated model is installed:
+For a step-by-step guide you can send to a reviewer, see [Try the live chat locally](../docs/try-it-locally.md).
+
+Start the Ollama app, or run `ollama serve` in another terminal. Then install the evaluated model:
 
 ```bash
 ollama pull qwen2.5:7b
-ollama serve
 ```
 
 Start the browser server in another terminal:
@@ -30,7 +31,7 @@ Start the browser server in another terminal:
 python frontend_server.py --port 8765 --arxiv
 ```
 
-The chat starts in **Ask arXiv** mode. Each question searches arXiv's catalog, reads up to three top matching PDFs when available, ranks short passages, and asks local Qwen to answer from those passages. PDFs are cached locally. The UI links back to the original paper and shows verbatim excerpts and source checks. This path has been tried with individual live questions, but the five-paper and BEIR evaluation numbers do **not** measure its accuracy or recall across arXiv.
+The chat starts in **Ask arXiv** mode. Each question searches arXiv's catalog, reads up to two top matching PDFs when available, ranks short passages, and asks local `llama3.2` for three plain-language paragraphs and cited takeaway bullets. Run `ollama pull llama3.2` before starting the chat. Qwen 2.5 7B remains selectable for a slower second draft. Recent searches and answers are cached locally for one day; downloaded PDFs remain cached. The UI links back to the original paper and shows verbatim excerpts and source checks. **Save** keeps a brief on this device across browser restarts; **Export** downloads Markdown. This path has been tried with individual live questions, but the five-paper and BEIR evaluation numbers do **not** measure its accuracy or recall across arXiv.
 
 To rerun the fixed five-paper evaluation path instead, use `python frontend_server.py --port 8765 --live-root .`. The local server listens only on `127.0.0.1`; it has no account system and is meant for local review, not public hosting. The Gemini option remains in the Streamlit app and notebook, not this browser UI.
 

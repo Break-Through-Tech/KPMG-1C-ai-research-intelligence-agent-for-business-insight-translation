@@ -7,17 +7,20 @@ The five-paper evaluation index remains available with --live-root PATH.
 
 import argparse
 from dataclasses import asdict
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 from pathlib import Path
 import threading
+import time
 from urllib.parse import urlsplit
 
 import app
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
+LIVE_RESULT_VERSION = 16  # 16: results carry confidence reports
 
 
 def bootstrap():
@@ -65,7 +68,36 @@ def arxiv_brief_markdown(question, answer, sources, report=None):
     return "\n".join(lines) + "\n"
 
 
-def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
+def result_cache_file(directory, question, model, persona, consistency=False):
+    key = hashlib.sha256(json.dumps([question, model, persona, consistency, LIVE_RESULT_VERSION]).encode()).hexdigest()
+    return Path(directory) / f"{key}.json"
+
+
+def read_cached_result(path):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        result = saved["result"]
+        if (saved["version"] == LIVE_RESULT_VERSION
+                and time.time() - saved["saved_at"] < 24 * 60 * 60
+                and result["scope"] == "arxiv" and isinstance(result["sources"], list)):
+            return result
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
+def write_cached_result(path, result):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"version": LIVE_RESULT_VERSION, "saved_at": time.time(),
+                                         "result": result}, allow_nan=False), encoding="utf-8")
+        temporary.replace(path)
+    except (OSError, ValueError):
+        pass  # A read-only cache must not prevent an answer.
+
+
+def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, result_cache=None):
     if not isinstance(payload, dict):
         raise ValueError("Expected a JSON object.")
     personas = app.selectable_personas()
@@ -92,23 +124,30 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
         question = payload.get("question")
         if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2000:
             raise ValueError("Enter a research question of 1–2,000 characters.")
-        model = payload.get("model", app.MODEL)
+        model = payload.get("model", "llama3.2" if arxiv_live else app.MODEL)
         if model not in [m for m in app.MODELS if not m.startswith("gemini-")]:
             raise ValueError("Choose a supported local model.")
         consistency = payload.get("consistency", False)
         if not isinstance(consistency, bool):
             raise ValueError("Consistency must be true or false.")
+        cache_path = (result_cache_file(result_cache, question.strip(), model, persona_key, consistency)
+                      if arxiv_live and result_cache is not None else None)
+        if cache_path is not None:
+            cached = read_cached_result(cache_path)
+            if cached is not None:
+                return cached
         # Serialize model access; a preview must not flood a shared local service.
         if live_lock is None or not live_lock.acquire(blocking=False):
             raise ConnectionError("Another research request is running. Try again when it finishes.")
         try:
             retriever = app.load_arxiv_retriever() if arxiv_live else app.load_live_retriever(live_root)
             trace = {}
-            result, error = app.try_live_answer(retriever, question.strip(), persona.context, model=model,
-                                                trace=trace)
+            result, error = app.try_live_answer(retriever, question.strip(), persona.context,
+                                                model=model, arxiv_style=arxiv_live, trace=trace)
             if error:
                 raise ConnectionError(
-                    "Could not search arXiv or reach local Ollama. Check your internet connection and Ollama."
+                    "Could not finish the live question. Check Ollama and your internet connection. "
+                    "If arXiv is busy or rate limiting, wait a few minutes before retrying."
                     if arxiv_live else "The local model is unavailable. Saved research remains available."
                 )
             answer, chunks = result
@@ -130,7 +169,7 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
         source["relevance"] = relevance.get(chunk.rank)
         source["source_url"] = app.safe_arxiv_url(chunk.source_url)
         sources.append(source)
-    return {"id": payload.get("id") if mode == "saved" else None,
+    result = {"id": payload.get("id") if mode == "saved" else None,
             "mode": mode,
             **({"scope": "arxiv" if arxiv_live else "sample"} if mode == "live" else {}),
             "run": run, "persona": persona_key, "persona_name": persona.name,
@@ -140,6 +179,9 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False):
             "markdown": (arxiv_brief_markdown(question, answer, sources, report)
                          if mode == "live" and arxiv_live else
                          app.export_executive_brief_markdown(insight, persona.name, report))}
+    if mode == "live" and arxiv_live and cache_path is not None:
+        write_cached_result(cache_path, result)
+    return result
 
 
 class FrontendServer(ThreadingHTTPServer):
@@ -150,6 +192,7 @@ class FrontendServer(ThreadingHTTPServer):
         self.live_root = live_root
         self.arxiv_live = arxiv_live
         self.live_lock = threading.Lock()
+        self.result_cache = ROOT / ".evaluation_cache" / "arxiv" / "answers" if arxiv_live else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -209,7 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(413, {"error": "Request must be between 1 and 16,000 bytes."})
             self.connection.settimeout(10)
             payload = json.loads(self.rfile.read(length))
-            result = make_insight(payload, self.server.live_root, self.server.live_lock, self.server.arxiv_live)
+            result = make_insight(payload, self.server.live_root, self.server.live_lock,
+                                  self.server.arxiv_live, self.server.result_cache)
             return self.respond(200, result)
         except (ValueError, TypeError, UnicodeError):
             return self.respond(400, {"error": "Invalid request. Choose an available question, run and perspective."})

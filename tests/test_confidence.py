@@ -305,3 +305,51 @@ def test_uncertain_span_does_not_swallow_previous_word():
     raw = logprobs([("The", 0.99, []), (" the", 0.95, []), (" value", 0.2, [(" price", 0.7)]), (" rose", 0.99, [])])
     spans = conf.generation_signals(raw)["uncertain_spans"]
     assert [span["text"] for span in spans] == ["value"]
+
+
+def test_arxiv_style_answer_records_trace_for_confidence(monkeypatch):
+    """The arXiv brief format (structured JSON) and confidence scoring work together."""
+    passage = chunk(1, "Retrieval supplies evidence for factual answers in the tested system.")
+
+    class Retriever:
+        def retrieve(self, *args, **kwargs):
+            return [passage]
+
+        def format_context(self, results):
+            return "[1] " + results[0].text
+
+        def format_focused_context(self, query, results):
+            return self.format_context(results)
+
+    sentence = lambda text: {"text": text, "citation": 1}  # noqa: E731
+    structured = {"paragraphs": [
+        {"sentences": [sentence("Retrieval supplies evidence for factual answers."),
+                       sentence("The tested system uses retrieved evidence.")]},
+        {"sentences": [sentence("The passage describes factual answers."),
+                       sentence("It links them to retrieval.")]},
+        {"sentences": [sentence("The excerpt does not report a measured gain."),
+                       sentence("The specific gain remains unverified here.")]},
+    ], "bullets": [sentence("Retrieval supports factual answers"), sentence("The source is one paper")]}
+    calls = []
+
+    def generate(prompt, model, options, top_logprobs=5, timeout=180, schema=None):
+        calls.append({"prompt": prompt, "options": options, "schema": schema})
+        if prompt.startswith("You are auditing"):
+            return {"response": "Supported: Yes",
+                    "logprobs": logprobs([("Supported", 0.99, []), (":", 0.99, []), (" Yes", 0.9, [(" No", 0.1)])])}
+        return {"response": json.dumps(structured), "logprobs": logprobs([("{", 0.99, [])])}
+
+    monkeypatch.setattr(app, "ollama_generate", generate)
+    monkeypatch.setattr(conf, "cross_encoder_logits", lambda question, chunks, **k: [3.0] * len(chunks))
+    trace = {}
+    answer, chunks = app.live_answer(Retriever(), "How does retrieval support factual answers?",
+                                     "Reviewer", arxiv_style=True, trace=trace)
+    assert app.arxiv_answer_format_ok(answer)
+    assert trace["kind"] == "answer" and trace["schema"] is not None
+    assert calls[0]["schema"] is not None and calls[0]["options"]["num_predict"] == 650
+    report = app.assess_live_confidence("How does retrieval support factual answers?", answer, chunks,
+                                        trace, consistency_samples=1)
+    assert report.features["self_check"] == pytest.approx(0.9)
+    sample_call = calls[-1]
+    assert sample_call["schema"] is not None and sample_call["options"]["temperature"] == 0.8
+    assert report.features.get("consistency") is not None  # sampled answer was rendered and compared

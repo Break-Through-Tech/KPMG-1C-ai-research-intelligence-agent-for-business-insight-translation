@@ -70,7 +70,7 @@ const state = {
 };
 let saved = [];
 try {
-  const stored = JSON.parse(sessionStorage.getItem("kpmg-briefs") || "[]");
+  const stored = JSON.parse(localStorage.getItem("kpmg-briefs") || sessionStorage.getItem("kpmg-briefs") || "[]");
   if (Array.isArray(stored))
     saved = stored.filter(
       (x) =>
@@ -80,6 +80,8 @@ try {
         Array.isArray(x.sources) &&
         typeof x.markdown === "string",
     );
+  if (saved.length && !localStorage.getItem("kpmg-briefs"))
+    localStorage.setItem("kpmg-briefs", JSON.stringify(saved));
 } catch {
   /* Storage is optional; the workspace still works. */
 }
@@ -316,7 +318,17 @@ function renderBrief() {
 }
 async function requestInsight(payload) {
   const token = ++state.request;
-  main.innerHTML = `<a class="back-link" href="#workspace">${icon("back")}Back to workspace</a><div class="loading-state" role="status">${payload.mode === "live" ? `Retrieving sources, answering and measuring confidence${payload.consistency ? " (with consistency check)" : ""}…` : "Preparing the research brief…"}</div>`;
+  const live = payload.mode === "live";
+  main.innerHTML = `<a class="back-link" href="#workspace">${icon("back")}Back to workspace</a><div class="loading-state" role="status">${live ? `<strong>Working on your answer</strong><p>Searching arXiv, reading papers, running Ollama and measuring confidence${payload.consistency ? " (with consistency check)" : ""} can take a couple of minutes.</p><span id="loading-elapsed" aria-hidden="true">0:00 elapsed</span>` : "Preparing the research brief…"}</div>`;
+  const started = performance.now();
+  const timer = live ? setInterval(() => {
+    if (token !== state.request) return;
+    const elapsed = document.querySelector("#loading-elapsed");
+    if (elapsed) {
+      const seconds = Math.floor((performance.now() - started) / 1000);
+      elapsed.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} elapsed`;
+    }
+  }, 1000) : null;
   try {
     if (STATIC_DEMO && (payload.mode !== "saved" || !state.data.questions.some((q) => q.id === payload.id)
         || !state.data.personas.some((p) => p.id === payload.persona)))
@@ -346,6 +358,8 @@ async function requestInsight(payload) {
         "Your saved collection is still available.",
       ) +
       `<div class="error-box" role="alert">${esc(error.message)}</div><a class="button" href="#questions">Browse saved questions ${icon("arrow")}</a>`;
+  } finally {
+    if (timer) clearInterval(timer);
   }
 }
 function savedPage() {
@@ -427,7 +441,7 @@ function navigate(hash) {
 }
 function persistSaved() {
   try {
-    sessionStorage.setItem("kpmg-briefs", JSON.stringify(saved));
+    localStorage.setItem("kpmg-briefs", JSON.stringify(saved));
     return true;
   } catch {
     toast("Browser storage is unavailable. Export the brief to keep a copy.");
@@ -491,7 +505,7 @@ document.addEventListener("click", (event) => {
     saved.unshift(r);
     const stored = persistSaved();
     updateCounts();
-    if (stored) toast("Brief saved for this browser tab.");
+    if (stored) toast("Brief saved on this device.");
   } else if (action === "remove") {
     saved.splice(Number(button.dataset.index), 1);
     persistSaved();
