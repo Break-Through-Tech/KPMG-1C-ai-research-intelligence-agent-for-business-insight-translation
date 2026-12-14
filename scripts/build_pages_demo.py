@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from frontend_server import bootstrap, make_insight  # noqa: E402
 
 
-RUN = "answers_after_parser_integrated.json"
+RUN = "answers_confidence_qwen.json"  # carries token probabilities and self-checks
 SOURCE = ROOT / "frontend"
 DEST = ROOT / "docs" / "demo"
 

@@ -1,0 +1,386 @@
+{
+ "version": 1,
+ "created": "2026-11-30",
+ "n": 79,
+ "label_source": "63 AI-assisted reviews, 16 human-reviewed",
+ "reviewers": {
+  "human": "One project reviewer, evaluation/results/answer_review.md (October 14, 2026), llama3.2 run answers.json.",
+  "ai_assisted": "Claude (AI assistant) compared each draft answer with the benchmark checklist on November 30, 2026. Not human-verified; a team member should spot-check these labels before relying on the calibration."
+ },
+ "rubric": "grade 1 = meets every required check in evaluation/answer_checklists_expanded.json with no false or contradictory claim; 0.5 = partly correct or contains a minor error; 0 = wrong, contradictory or declines an answerable question. Calibration treats only grade 1 as 'can be trusted'.",
+ "target": "Answer meets every checklist requirement (grade 1).",
+ "thresholds": {
+  "high": 0.75,
+  "medium": 0.45
+ },
+ "profiles": [
+  {
+   "name": "live",
+   "label": "Live answers (mean token probability)",
+   "features": [
+    "token_certainty"
+   ],
+   "description": "Chosen among pre-registered signal sets by leave-one-out log loss; metrics are nested leave-one-out estimates.",
+   "intercept": 1.2798633324244522,
+   "coef": [
+    0.9524207180246566
+   ],
+   "means": [
+    2.2970855591031434
+   ],
+   "stds": [
+    0.8495504524744262
+   ],
+   "l2": 1.0,
+   "metrics": {
+    "n": 63,
+    "positives": 47,
+    "brier": 0.1725636937365925,
+    "log_loss": 0.5468967585929535,
+    "ece": 0.13650252319223874,
+    "auroc": 0.7034574468085106,
+    "base_rate": 0.746031746031746,
+    "brier_base_rate": 0.18946837994457036,
+    "high_tier_share": 0.49206349206349204,
+    "high_tier_precision": 0.8387096774193549,
+    "low_tier_share": 0.047619047619047616,
+    "low_tier_error_rate": 0.33333333333333337
+   },
+   "reliability": [
+    {
+     "low": 0.0,
+     "high": 0.2,
+     "count": 0,
+     "mean_predicted": null,
+     "observed": null
+    },
+    {
+     "low": 0.2,
+     "high": 0.4,
+     "count": 3,
+     "mean_predicted": 0.32729865757894644,
+     "observed": 0.6666666666666666
+    },
+    {
+     "low": 0.4,
+     "high": 0.6,
+     "count": 6,
+     "mean_predicted": 0.5205524537066867,
+     "observed": 0.0
+    },
+    {
+     "low": 0.6,
+     "high": 0.8,
+     "count": 28,
+     "mean_predicted": 0.7036971444375234,
+     "observed": 0.8214285714285714
+    },
+    {
+     "low": 0.8,
+     "high": 1.0,
+     "count": 26,
+     "mean_predicted": 0.8908369329176314,
+     "observed": 0.8461538461538461
+    }
+   ],
+   "label_source": "63 AI-assisted reviews",
+   "reviewers": [
+    "ai_assisted"
+   ]
+  },
+  {
+   "name": "base_rate",
+   "label": "No model signals (base rate)",
+   "features": [],
+   "description": "Share of labeled answers that were fully correct. Used when token probabilities and the self-check were not recorded; caps still apply.",
+   "intercept": 0.9520088144762341,
+   "coef": [],
+   "means": [],
+   "stds": [],
+   "l2": 0.0,
+   "metrics": {
+    "n": 79,
+    "positives": 57,
+    "brier": 0.20092933824707576,
+    "log_loss": 0.5915109633498606,
+    "ece": 3.3306690738754696e-16,
+    "auroc": 0.5,
+    "base_rate": 0.7215189873417721,
+    "brier_base_rate": 0.20092933824707576,
+    "high_tier_share": 0.0,
+    "high_tier_precision": null,
+    "low_tier_share": 0.0,
+    "low_tier_error_rate": null
+   },
+   "reliability": [
+    {
+     "low": 0.0,
+     "high": 0.2,
+     "count": 0,
+     "mean_predicted": null,
+     "observed": null
+    },
+    {
+     "low": 0.2,
+     "high": 0.4,
+     "count": 0,
+     "mean_predicted": null,
+     "observed": null
+    },
+    {
+     "low": 0.4,
+     "high": 0.6,
+     "count": 0,
+     "mean_predicted": null,
+     "observed": null
+    },
+    {
+     "low": 0.6,
+     "high": 0.8,
+     "count": 79,
+     "mean_predicted": 0.7215189873417724,
+     "observed": 0.7215189873417721
+    },
+    {
+     "low": 0.8,
+     "high": 1.0,
+     "count": 0,
+     "mean_predicted": null,
+     "observed": null
+    }
+   ],
+   "label_source": "63 AI-assisted reviews, 16 human-reviewed",
+   "reviewers": [
+    "ai_assisted",
+    "human"
+   ]
+  }
+ ],
+ "baselines": [
+  {
+   "feature": "cited_relevance",
+   "label": "Source relevance (cited passages)",
+   "n": 63,
+   "auroc": 0.5764627659574468,
+   "brier_raw": 0.24416727259873475,
+   "brier_calibrated": 0.19880024627450543,
+   "mean_value": 0.801021838406904
+  },
+  {
+   "feature": "top_relevance",
+   "label": "Source relevance (best passage)",
+   "n": 63,
+   "auroc": 0.6276595744680851,
+   "brier_raw": 0.2382208949949754,
+   "brier_calibrated": 0.19761782649081933,
+   "mean_value": 0.8906347690445824
+  },
+  {
+   "feature": "retrieval_margin",
+   "label": "Retrieval margin (top-1 vs top-2)",
+   "n": 63,
+   "auroc": 0.4654255319148936,
+   "brier_raw": 0.3666359436539693,
+   "brier_calibrated": 0.20239402519476918,
+   "mean_value": 0.4753572346244856
+  },
+  {
+   "feature": "token_certainty",
+   "label": "Mean token probability",
+   "n": 63,
+   "auroc": 0.7433510638297872,
+   "brier_raw": 0.18536485757161988,
+   "brier_calibrated": 0.16674546405117374,
+   "mean_value": 0.8858445007873336
+  },
+  {
+   "feature": "weakest_tokens",
+   "label": "Weakest 3 tokens",
+   "n": 63,
+   "auroc": 0.7007978723404256,
+   "brier_raw": 0.23544942831356033,
+   "brier_calibrated": 0.18219869136098724,
+   "mean_value": 0.5045731885999607
+  },
+  {
+   "feature": "min_token",
+   "label": "Lowest token probability",
+   "n": 63,
+   "auroc": 0.7473404255319149,
+   "brier_raw": 0.2794313221842775,
+   "brier_calibrated": 0.17537409264201578,
+   "mean_value": 0.4054535987402337
+  },
+  {
+   "feature": "citation_certainty",
+   "label": "Citation choice probability",
+   "n": 61,
+   "auroc": 0.6020833333333333,
+   "brier_raw": 0.21710784674002853,
+   "brier_calibrated": 0.19958795025439266,
+   "mean_value": 0.8908905488339706
+  },
+  {
+   "feature": "number_certainty",
+   "label": "Number token probability",
+   "n": 35,
+   "auroc": 0.8376068376068376,
+   "brier_raw": 0.1805793353564474,
+   "brier_calibrated": 0.17726153476012196,
+   "mean_value": 0.8794359653644951
+  },
+  {
+   "feature": "self_check",
+   "label": "Self-check P(True)",
+   "n": 63,
+   "auroc": 0.6821808510638298,
+   "brier_raw": 0.2352237898814722,
+   "brier_calibrated": 0.19489925756218196,
+   "mean_value": 0.6908626196864012
+  },
+  {
+   "feature": "verbalized",
+   "label": "Stated confidence (verbalized)",
+   "n": 63,
+   "auroc": 0.6542553191489362,
+   "brier_raw": 0.19365079365079363,
+   "brier_calibrated": 0.19382536842523954,
+   "mean_value": 0.838095238095238
+  },
+  {
+   "feature": "source_checks",
+   "label": "Source checks",
+   "n": 63,
+   "auroc": 0.5511968085106383,
+   "brier_raw": 0.25220458553791886,
+   "brier_calibrated": 0.20287560154046883,
+   "mean_value": 0.9153439153439153
+  }
+ ],
+ "uncalibrated_weighted_average": {
+  "n": 63,
+  "positives": 47,
+  "brier": 0.17999932575961916,
+  "log_loss": 0.5737302093160636,
+  "ece": 0.05919578695467121,
+  "auroc": 0.6742021276595744,
+  "base_rate": 0.746031746031746,
+  "brier_base_rate": 0.18946837994457036,
+  "high_tier_share": 0.5873015873015873,
+  "high_tier_precision": 0.8378378378378378,
+  "low_tier_share": 0.031746031746031744,
+  "low_tier_error_rate": 0.5
+ },
+ "live_candidates": [
+  {
+   "features": [
+    "token_certainty"
+   ],
+   "log_loss": 0.5253323497199007,
+   "n": 63,
+   "positives": 47,
+   "brier": 0.16674546405117374,
+   "ece": 0.13265590390469453,
+   "auroc": 0.7101063829787234,
+   "base_rate": 0.746031746031746,
+   "brier_base_rate": 0.18946837994457036,
+   "high_tier_share": 0.49206349206349204,
+   "high_tier_precision": 0.8387096774193549,
+   "low_tier_share": 0.047619047619047616,
+   "low_tier_error_rate": 0.33333333333333337
+  },
+  {
+   "features": [
+    "token_certainty",
+    "self_check"
+   ],
+   "log_loss": 0.5326418648563881,
+   "n": 63,
+   "positives": 47,
+   "brier": 0.16867078456336332,
+   "ece": 0.12532353542303531,
+   "auroc": 0.7034574468085106,
+   "base_rate": 0.746031746031746,
+   "brier_base_rate": 0.18946837994457036,
+   "high_tier_share": 0.5555555555555556,
+   "high_tier_precision": 0.8571428571428571,
+   "low_tier_share": 0.06349206349206349,
+   "low_tier_error_rate": 0.5
+  },
+  {
+   "features": [
+    "token_certainty",
+    "min_token",
+    "self_check"
+   ],
+   "log_loss": 0.5341929013251998,
+   "n": 63,
+   "positives": 47,
+   "brier": 0.17006953368722139,
+   "ece": 0.052841099809757194,
+   "auroc": 0.7247340425531915,
+   "base_rate": 0.746031746031746,
+   "brier_base_rate": 0.18946837994457036,
+   "high_tier_share": 0.5555555555555556,
+   "high_tier_precision": 0.8857142857142857,
+   "low_tier_share": 0.09523809523809523,
+   "low_tier_error_rate": 0.5
+  },
+  {
+   "features": [
+    "token_certainty",
+    "self_check",
+    "cited_relevance"
+   ],
+   "log_loss": 0.5499320193851768,
+   "n": 63,
+   "positives": 47,
+   "brier": 0.172132482970215,
+   "ece": 0.12222140794542627,
+   "auroc": 0.6941489361702128,
+   "base_rate": 0.746031746031746,
+   "brier_base_rate": 0.18946837994457036,
+   "high_tier_share": 0.5238095238095238,
+   "high_tier_precision": 0.8484848484848485,
+   "low_tier_share": 0.047619047619047616,
+   "low_tier_error_rate": 0.33333333333333337
+  }
+ ],
+ "skipped": [
+  {
+   "run": "answers.json",
+   "id": "q02",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q11",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q13",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q14",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q16",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q21",
+   "reason": "abstention"
+  },
+  {
+   "run": "answers.json",
+   "id": "q22",
+   "reason": "abstention"
+  }
+ ]
+}

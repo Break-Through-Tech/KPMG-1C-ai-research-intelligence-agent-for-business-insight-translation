@@ -192,3 +192,7 @@ These were the notebook default at the time and are kept for traceability.
 - **Passage presentation pilot**: `run_answers.py --group-by-paper --selection-order`
   on `retrieval_ordered_frozen.json` (q08, q21, q23); its output was not committed.
 - The full 25-answer `results/answers_grounded.json` used an earlier passage order.
+
+## Confidence calibration
+
+`run_answers.py --confidence-signals` records token log-probabilities, a P(True) self-check and passage relevance for each answer. `calibrate_confidence.py` fits the confidence calibrator on the graded answers in `confidence_labels.json` and writes `confidence_calibration.json` and `results/confidence_calibration.md`. `score_saved_runs.py` precomputes passage relevance for saved runs. Method, results and limitations: [docs/CONFIDENCE.md](../docs/CONFIDENCE.md).

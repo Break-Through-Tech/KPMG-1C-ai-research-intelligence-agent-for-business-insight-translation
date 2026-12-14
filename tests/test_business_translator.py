@@ -246,7 +246,7 @@ def test_anti_persona_cannot_remove_guardrails(chunks):
 def test_executive_brief_preserves_warnings_sources_and_legacy_insights(chunks):
     insight = format_structured_business_insight("Survey?", ABSTENTION, chunks)
     markdown = export_executive_brief_markdown(insight, "Elena Sorensen")
-    for section in ("Stakeholder Persona", "Question", "Confidence Tier & Rationale", "What the Study Found",
+    for section in ("Stakeholder Persona", "Question", "Evidence Check Tier & Rationale", "What the Study Found",
                     "Why It Matters to KPMG", "What KPMG Could Consider", "Validation Status", "Traceable Sources"):
         assert f"## {section}" in markdown
     assert "Elena Sorensen" in markdown

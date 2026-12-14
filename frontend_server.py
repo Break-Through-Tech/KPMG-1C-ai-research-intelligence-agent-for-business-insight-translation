@@ -20,7 +20,7 @@ import app
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
-LIVE_RESULT_VERSION = 15
+LIVE_RESULT_VERSION = 16  # 16: results carry confidence reports
 
 
 def bootstrap():
@@ -39,19 +39,37 @@ def bootstrap():
         "default_run": runs[0],
         "models": [model for model in app.MODELS if not model.startswith("gemini-")],
         "areas": list(app.KPMG_COLLECTION_AREAS),
+        "calibration": calibration_summary(),
     }
 
 
-def arxiv_brief_markdown(question, answer, sources):
-    lines = [f"# {question}", "", answer.strip(), "", "## Sources", ""]
+def calibration_summary():
+    """What the browser needs to explain how confidence numbers were produced."""
+    data = app.confidence_scoring.load_calibration()
+    if not data:
+        return {"calibrated": False, "thresholds": {"high": app.confidence_scoring.HIGH,
+                                                    "medium": app.confidence_scoring.MEDIUM}}
+    return {"calibrated": True, "n": data.get("n"), "label_source": data.get("label_source"),
+            "created": data.get("created"), "thresholds": data.get("thresholds"),
+            "profiles": [{"name": p["name"], "label": p.get("label", p["name"]),
+                          "description": p.get("description", ""), "label_source": p.get("label_source"),
+                          "features": [app.confidence_scoring.FEATURE_LABELS.get(f, f) for f in p["features"]],
+                          "metrics": p.get("metrics", {}), "reliability": p.get("reliability", [])}
+                         for p in data["profiles"]],
+            "baselines": data.get("baselines", [])}
+
+
+def arxiv_brief_markdown(question, answer, sources, report=None):
+    lines = [f"# {question}", "", app.model_confidence_markdown(report).rstrip(), "",
+             "## Answer", "", answer.strip(), "", "## Sources", ""]
     for source in sources:
         lines.append(f"- [{source['rank']}] {source['title']} — {source['section']} ({source['source_url']})")
     lines.extend(["", "Source checks do not establish factual accuracy. Review the cited passages."])
     return "\n".join(lines) + "\n"
 
 
-def result_cache_file(directory, question, model, persona):
-    key = hashlib.sha256(json.dumps([question, model, persona, LIVE_RESULT_VERSION]).encode()).hexdigest()
+def result_cache_file(directory, question, model, persona, consistency=False):
+    key = hashlib.sha256(json.dumps([question, model, persona, consistency, LIVE_RESULT_VERSION]).encode()).hexdigest()
     return Path(directory) / f"{key}.json"
 
 
@@ -99,6 +117,7 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
             raise ValueError("No saved answer is available for this question.")
         question, answer = record["query"], record["answer"]
         chunks = app.demo_chunks(record, papers)
+        report = app.saved_confidence(record, chunks, run)
     elif mode == "live":
         if live_root is None and not arxiv_live:
             raise ConnectionError("Live research is not connected in this preview. You can continue browsing the saved research collection.")
@@ -108,7 +127,10 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
         model = payload.get("model", "llama3.2" if arxiv_live else app.MODEL)
         if model not in [m for m in app.MODELS if not m.startswith("gemini-")]:
             raise ValueError("Choose a supported local model.")
-        cache_path = (result_cache_file(result_cache, question.strip(), model, persona_key)
+        consistency = payload.get("consistency", False)
+        if not isinstance(consistency, bool):
+            raise ValueError("Consistency must be true or false.")
+        cache_path = (result_cache_file(result_cache, question.strip(), model, persona_key, consistency)
                       if arxiv_live and result_cache is not None else None)
         if cache_path is not None:
             cached = read_cached_result(cache_path)
@@ -119,8 +141,9 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
             raise ConnectionError("Another research request is running. Try again when it finishes.")
         try:
             retriever = app.load_arxiv_retriever() if arxiv_live else app.load_live_retriever(live_root)
+            trace = {}
             result, error = app.try_live_answer(retriever, question.strip(), persona.context,
-                                                model=model, arxiv_style=arxiv_live)
+                                                model=model, arxiv_style=arxiv_live, trace=trace)
             if error:
                 raise ConnectionError(
                     "Could not finish the live question. Check Ollama and your internet connection. "
@@ -128,16 +151,22 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
                     if arxiv_live else "The local model is unavailable. Saved research remains available."
                 )
             answer, chunks = result
+            question = question.strip()
+            report = app.assess_live_confidence(question, answer, chunks, trace,
+                                                consistency_samples=3 if consistency else 0)
         finally:
             live_lock.release()
         run = None
     else:
         raise ValueError("Choose saved or live research.")
-    insight = app.format_structured_business_insight(question, answer, chunks, persona.context)
+    insight = app.format_structured_business_insight(question, answer, chunks, persona.context,
+                                                     model_confidence=report)
+    relevance = {row["rank"]: row["relevance"] for row in report.passages}
     sources = []
     for chunk in chunks:
         source = asdict(chunk)
         source["score"] = chunk.score if math.isfinite(chunk.score) else None
+        source["relevance"] = relevance.get(chunk.rank)
         source["source_url"] = app.safe_arxiv_url(chunk.source_url)
         sources.append(source)
     result = {"id": payload.get("id") if mode == "saved" else None,
@@ -146,9 +175,10 @@ def make_insight(payload, live_root=None, live_lock=None, arxiv_live=False, resu
             "run": run, "persona": persona_key, "persona_name": persona.name,
             "question": question, "answer": answer, "insight": asdict(insight), "sources": sources,
             "checks": app.answer_issues(answer, chunks),
-            "markdown": (arxiv_brief_markdown(question, answer, sources)
+            "confidence": report.to_dict(),
+            "markdown": (arxiv_brief_markdown(question, answer, sources, report)
                          if mode == "live" and arxiv_live else
-                         app.export_executive_brief_markdown(insight, persona.name))}
+                         app.export_executive_brief_markdown(insight, persona.name, report))}
     if mode == "live" and arxiv_live and cache_path is not None:
         write_cached_result(cache_path, result)
     return result

@@ -1,0 +1,612 @@
+{
+ "version": 1,
+ "rubric": "grade 1 = meets every required check in evaluation/answer_checklists_expanded.json with no false or contradictory claim; 0.5 = partly correct or contains a minor error; 0 = wrong, contradictory or declines an answerable question. Calibration treats only grade 1 as 'can be trusted'.",
+ "reviewers": {
+  "human": "One project reviewer, evaluation/results/answer_review.md (October 14, 2026), llama3.2 run answers.json.",
+  "ai_assisted": "Claude (AI assistant) compared each draft answer with the benchmark checklist on November 30, 2026. Not human-verified; a team member should spot-check these labels before relying on the calibration."
+ },
+ "labels": [
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q01",
+   "grade": 0.5,
+   "note": "Explains reservation prices/value of information; omits inspection order and stopping rule.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q02",
+   "grade": 0.5,
+   "note": "Contrasts centralized vs decentralized; omits global welfare vs own-surplus conflict.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q03",
+   "grade": 1,
+   "note": "All three domains.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q04",
+   "grade": 0.5,
+   "note": "Correct limitation but attributes the strategic reasoning to the Router.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q05",
+   "grade": 1,
+   "note": "10 repositories, 10 families.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q06",
+   "grade": 1,
+   "note": "4 h on B300; replay up to 12 h.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q07",
+   "grade": 1,
+   "note": "0 / 0.1 / 1.0 anchors.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q08",
+   "grade": 0.5,
+   "note": "Correct 0.226 vs 0.126, but 'indicating the algorithmic layer is crucial' implies causation.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q09",
+   "grade": 1,
+   "note": "Objective and procedure models.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q10",
+   "grade": 1,
+   "note": "0.974 agreement.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q11",
+   "grade": 1,
+   "note": "74.9% of execution steps.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q12",
+   "grade": 1,
+   "note": "30% relative, 14.29% to 18.57%.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q13",
+   "grade": 1,
+   "note": "92 commuters, 454 observations.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q14",
+   "grade": 1,
+   "note": "Cycling; transit under snow.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q15",
+   "grade": 1,
+   "note": "69.6% vs 69.9%.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q16",
+   "grade": 1,
+   "note": "71.5%.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q17",
+   "grade": 1,
+   "note": "Accessible explanation from query and dialogue history.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q18",
+   "grade": 1,
+   "note": "Retrieval-verified claims and weighted checklist.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q19",
+   "grade": 1,
+   "note": "MMedReport and three dimensions.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen.json",
+   "id": "q20",
+   "grade": 1,
+   "note": "Clinician preference without outcome claims.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q26",
+   "grade": 0.5,
+   "note": "Gaussian model named; justification for 'not exact' is off.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q27",
+   "grade": 1,
+   "note": "Cheap estimate or decline.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q29",
+   "grade": 1,
+   "note": "8%->64%, 0.094->0.196.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q30",
+   "grade": 1,
+   "note": "0.166 and 0.250.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q31",
+   "grade": 1,
+   "note": "No predefined task set; untangles interleaved activity.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q32",
+   "grade": 1,
+   "note": "Sequence, for-each, while; selection excluded because traces show enacted strategy.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q34",
+   "grade": 1,
+   "note": "Persona helps without habitual info; habitual info most consistent.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q35",
+   "grade": 1,
+   "note": "Mixed tools; researchers keep control.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q36",
+   "grade": 1,
+   "note": "2,200 / 250.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_qwen_holdout.json",
+   "id": "q37",
+   "grade": 1,
+   "note": "3 epochs, 8 H100, batch 192, weights 0.4/0.3/0.3.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q01",
+   "grade": 1,
+   "note": "Value of information, stopping rule and selection of the best observed estimate.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q02",
+   "grade": 0,
+   "note": "Unsupported claim that the Router offers a better cost-performance trade-off; no centralized/decentralized contrast.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q03",
+   "grade": 1,
+   "note": "All three domains.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q04",
+   "grade": 1,
+   "note": "Correct limitation.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q05",
+   "grade": 1,
+   "note": "10 repositories, 10 families.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q06",
+   "grade": 1,
+   "note": "4 h on B300; 12 h replay.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q07",
+   "grade": 0.5,
+   "note": "Gives 0.1 and 1.0 anchors; omits 0 = uninformative model.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q08",
+   "grade": 0,
+   "note": "Calls 0.126 the difference between groups; it is the other group's mean.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q09",
+   "grade": 1,
+   "note": "Objective and procedure models.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q10",
+   "grade": 1,
+   "note": "0.974 agreement.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q11",
+   "grade": 1,
+   "note": "74.9% of execution steps.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q12",
+   "grade": 0.5,
+   "note": "Labels 18.57% as the gain before giving the 30% relative gain.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q13",
+   "grade": 1,
+   "note": "92 commuters, 454 observations.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q14",
+   "grade": 0.5,
+   "note": "Correct modes; wrongly ties 71.5% to the Snowy scenario.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q15",
+   "grade": 1,
+   "note": "69.6% vs 69.9%.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q16",
+   "grade": 1,
+   "note": "71.5%.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q17",
+   "grade": 1,
+   "note": "PMRI described correctly.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q18",
+   "grade": 1,
+   "note": "Both supervision branches.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q19",
+   "grade": 1,
+   "note": "MMedReport and three dimensions.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32.json",
+   "id": "q20",
+   "grade": 1,
+   "note": "Clinician preference without outcome claims.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q26",
+   "grade": 0.5,
+   "note": "Gaussian model; does not explain why it is only an approximation.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q27",
+   "grade": 1,
+   "note": "Cheap estimate or decline.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q28",
+   "grade": 0,
+   "note": "Wrong reason; misuses the 0.226 vs 0.126 result.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q29",
+   "grade": 1,
+   "note": "8%->64%, 0.094->0.196.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q30",
+   "grade": 0.5,
+   "note": "Correct 0.166 and 0.250, then a contradictory 0.288 claim.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q31",
+   "grade": 1,
+   "note": "No predefined task set; non-contiguous assignment.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q32",
+   "grade": 1,
+   "note": "Operators and reason for excluding selection.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q33",
+   "grade": 0.5,
+   "note": "Says it is not active learning but never explains what it does mean.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q34",
+   "grade": 1,
+   "note": "Persona and habitual information findings.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q35",
+   "grade": 1,
+   "note": "Mixed tools; researchers keep control.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q36",
+   "grade": 0,
+   "note": "Gives 2,200 / 250, then says the papers do not address the question.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q37",
+   "grade": 0.5,
+   "note": "Omits the number of GPUs and repeats the same line three times.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers_confidence_llama32_holdout.json",
+   "id": "q38",
+   "grade": 1,
+   "note": "Correctly declines the unsupported clinical-trial claim.",
+   "reviewer": "ai_assisted"
+  },
+  {
+   "run": "answers.json",
+   "id": "q01",
+   "grade": 1,
+   "note": "Correct value-of-information rule.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q02",
+   "grade": 0,
+   "note": "Declines a Router-versus-Bidder question. Bidder passage was absent from context.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q03",
+   "grade": 1,
+   "note": "Correctly names MATH, RAG, and EmbedLLM domains.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q04",
+   "grade": 1,
+   "note": "Correct noisy-competitor limitation.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q05",
+   "grade": 1,
+   "note": "Correctly reports ten repositories and ten families.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q06",
+   "grade": 1,
+   "note": "Correctly reports four-hour agent and twelve-hour replay budgets.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q07",
+   "grade": 1,
+   "note": "Correctly gives the 0, 0.1, and 1.0 scale anchors.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q08",
+   "grade": 0,
+   "note": "Gives the correct 0.226-versus-0.126 result, then says the papers do not address that same question.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q09",
+   "grade": 1,
+   "note": "Identifies objective and procedure models, but has no citation.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q10",
+   "grade": 1,
+   "note": "Correctly reports 0.974 adjusted Rand index.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q11",
+   "grade": 0,
+   "note": "Declines the 74.9% reconstruction question because the relevant passage was not retrieved.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q12",
+   "grade": 0,
+   "note": "Reports 18.57 absolute accuracy as the *gain*; the requested gain was 30% relative.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q13",
+   "grade": 0,
+   "note": "Declines the 92-commuter, 454-observation question.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q14",
+   "grade": 0.5,
+   "note": "Names cycling and transit, but omits the increased transit use under snow and has no citation.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q15",
+   "grade": 0,
+   "note": "Says random forest scored 71.5%; the paper reports 69.6% for random forest and 71.5% for the best vision setup. Citation points to a passage with the correct values.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q16",
+   "grade": 0,
+   "note": "Declines the 71.5% best vision accuracy question.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q17",
+   "grade": 0.5,
+   "note": "Gives task constraints but not the full patient-oriented report interpretation task.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q18",
+   "grade": 0.5,
+   "note": "Explains atomic-claim verification but omits the weighted checklists used for response coverage.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q19",
+   "grade": 1,
+   "note": "Correctly identifies MMedReport and the three evaluation dimensions.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q20",
+   "grade": 1,
+   "note": "Correctly describes clinician preferences, but has no citation.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q21",
+   "grade": 0,
+   "note": "Declines despite retrieved passages about both computer-use and travel-survey workflows.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q22",
+   "grade": 0,
+   "note": "Declines despite naming the two relevant papers in its explanation.",
+   "reviewer": "human"
+  },
+  {
+   "run": "answers.json",
+   "id": "q23",
+   "grade": 0.5,
+   "note": "Describes the task-model paper but omits G-CARL.",
+   "reviewer": "human"
+  }
+ ]
+}
